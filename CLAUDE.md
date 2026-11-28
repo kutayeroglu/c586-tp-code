@@ -35,9 +35,13 @@ Server rules require all large files (weights, images, datasets) to stay in `/gp
 Large files in `/gpfs/projects/etur166/boga222803`:
 ```
 ├── hammer-sgs.sif              # Apptainer image (see "Running the container")
+├── hammer-sgs-nlp.sif          # hammer-sgs.sif + spaCy 3.8.18 + en_core_web_sm 3.8.0, for the noun analysis
+│                               #   (HAMMER-sgs/containers/hammer-sgs-nlp.def); sha256 9f18ceb3…4505
 ├── datasets/dgm4plus.tar       # DGM4plus: train/ val/ test/, each <split>.json (test: test_public.json) + images/
 ├── datasets/dgm4_origin.tar    # DGM4 pristine images + all metadata: DGM4/origin/<source>/<dir>/<n>.jpg, DGM4/metadata/{train,val,test}.json
 │                               #   (image paths in the metadata resolve when extracted to the same folder); 4.5 GB, sha256 fbc10129…bd8e
+├── datasets/dgm4_pool.tar      # DGM4 pristine candidate pool: dgm4_pool/dgm4_pool.json + dgm4_pool/images/ (60,931 at 400x256,
+│                               #   scripts/build_dgm4_pristine.py); 2.5 GB, sha256 21b50ae8…e7d1
 ├── models/yolov8s-seg.pt       # YOLOv8-seg weights for the crops stage
 ├── hf_cache/hub/               # HF cache (HF_HOME): Salesforce/blip-image-captioning-base, sentence-transformers/all-MiniLM-L6-v2,
 │                               #   Salesforce/blip2-flan-t5-xl (revision 0eb0d3b, safetensors only)

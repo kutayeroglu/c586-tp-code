@@ -1,0 +1,29 @@
+# hammer-sgs-nlp.sif: hammer-sgs.sif plus spaCy and en_core_web_sm, for the noun-overlap analysis
+# in PLAN.md. Layered on the verified image instead of rebuilt, so nothing already installed changes:
+# every package in the base image is pinned through a constraints file, and the build fails rather
+# than upgrade one of them.
+#
+# Build locally (MN5 has no internet), from the folder that holds hammer-sgs.sif:
+#   apptainer build --fakeroot hammer-sgs-nlp.sif /path/to/HAMMER-sgs/containers/hammer-sgs-nlp.def
+# The image on MN5 (hammer-sgs-nlp.sif, sha256 9f18ceb3...4505) has exactly the pinned versions below;
+# its full package list is in /opt/hammer-sgs-nlp-freeze.txt inside the image.
+Bootstrap: localimage
+From: hammer-sgs.sif
+
+%post
+    pip freeze > /tmp/base-constraints.txt
+    pip install --no-cache-dir -c /tmp/base-constraints.txt "spacy==3.8.18"
+    # Pinned model wheel (python -m spacy download would take whatever version is current)
+    pip install --no-cache-dir --no-deps \
+        "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85"
+    # Record what was added, and check the base packages are untouched
+    pip freeze > /opt/hammer-sgs-nlp-freeze.txt
+    python - <<'EOF'
+base = dict(l.strip().split("==", 1) for l in open("/tmp/base-constraints.txt") if "==" in l)
+now = dict(l.strip().split("==", 1) for l in open("/opt/hammer-sgs-nlp-freeze.txt") if "==" in l)
+changed = {k: (v, now.get(k)) for k, v in base.items() if now.get(k) != v}
+if changed:
+    raise SystemExit(f"base packages changed: {changed}")
+print("added:", sorted(set(now) - set(base)))
+EOF
+    python -c "import spacy; nlp = spacy.load('en_core_web_sm'); print(spacy.__version__, [(t.text, t.pos_) for t in nlp('a man in a red jacket on a snowy street')])"
