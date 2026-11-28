@@ -42,6 +42,7 @@ The paper's one-class Table 1 numbers on DGM4plus alone are still reported, for 
   - Pristine samples have `fake_cls == "orig"`. There are 77,426 distinct pristine images, matching the DGM4 paper.
   - The train metadata lists 38,765 of them twice, with identical text, so deduplicate by image.
   - `mtcnn_boxes` exists. Every pristine image has 2–5 faces, never 0 or 1, so DGM4plus's 1–3 face rule becomes 2–3 faces here (62,445 images).
+  - The 1–3 face rule is DGM4plus's own (its generator: `MIN_FACES, MAX_FACES = 1, 3`). The DGM4 paper (arXiv 2304.02556, including its supplementary material) states no face-count rule: it only mentions unspecified "data filtering on both image and text modality" for human-centric news. Its README says `mtcnn_boxes` are MTCNN detections kept "for possible future usage" and not used in training or inference.
   - Sizes vary: most are 426×256, others 384×256 or larger (e.g. 976×549). DGM4plus is 400×256.
 - **Matching DGM4plus (proposal, to be decided):**
   - keep images with 2–3 faces;

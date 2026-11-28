@@ -20,6 +20,10 @@
 # SPLIT=all matches the SGS paper's "Extended DGM4" evaluation (N=4632): the three splits are merged
 # (train, val, test order) into one JSON and one crops folder. Crops are named by id, and 368 ids are
 # shared by two images, so the second image of each is skipped as upstream does: 5000 - 368 = 4632.
+#   SPLIT=dgm4_pool     STAGE=crops CROPS_ARGS="--save_masks" bash .../sgs.sh   # DGM4 pristine candidate pool
+#   SPLIT=dgm4_pristine bash .../sgs.sh                                         # DGM4 pristine negatives
+# The DGM4 sets come from datasets/<split>.tar, laid out as <split>/<split>.json + <split>/images/
+# (built by scripts/build_dgm4_pristine.py; see PLAN.md, "Negatives").
 #   SEMANTIC_ARGS="--max_images 200" bash .../sgs.sh   # quick smoke test
 #   CROPS_ARGS="--conf 0.3" bash .../sgs.sh            # extra options for make_fg_bg_crops_yolo.py
 # Crops:   /gpfs/projects/etur166/boga222803/hammer-sgs/crops/<split>/{fg,bg}/
@@ -47,7 +51,7 @@ if [ -z "$SRC_DIR" ] || [ ! -f "$SRC_DIR/scripts/make_fg_bg_crops_yolo.py" ]; th
 fi
 
 STAGE="${STAGE:-all}"   # crops | semantic | all
-SPLIT="${SPLIT:-val}"   # train | val | test | all
+SPLIT="${SPLIT:-val}"   # train | val | test | all | dgm4_pool | dgm4_pristine
 
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 
@@ -69,7 +73,13 @@ case "$SPLIT" in
     train|val) DATA_JSON="$DATA_ROOT/$SPLIT/$SPLIT.json" ;;
     test)      DATA_JSON="$DATA_ROOT/test/test_public.json" ;;
     all)       DATA_JSON="$DATA_ROOT/all/all.json" ;;   # built below from SPLIT_JSONS, in that order
-    *) echo "ERROR: unknown SPLIT '$SPLIT' (expected train, val, test or all)" >&2; exit 1 ;;
+    dgm4_pool|dgm4_pristine)
+        # DGM4 sets: datasets/<split>.tar holds <split>/<split>.json and <split>/images/
+        DATASET_TAR="$PROJECTS_BASE/datasets/$SPLIT.tar"
+        DATA_ROOT="$TMPDIR"
+        DATA_JSON="$DATA_ROOT/$SPLIT/$SPLIT.json"
+        IMG_ROOT="$DATA_ROOT/$SPLIT/images" ;;
+    *) echo "ERROR: unknown SPLIT '$SPLIT' (expected train, val, test, all, dgm4_pool or dgm4_pristine)" >&2; exit 1 ;;
 esac
 
 echo "--- Job $SLURM_JOB_ID on $(hostname), GPU(s): $CUDA_VISIBLE_DEVICES (stage: $STAGE, split: $SPLIT) ---"
