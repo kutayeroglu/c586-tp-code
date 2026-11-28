@@ -186,8 +186,12 @@ Because degraded crops are shared between conditions (see "Seeds"), each degrada
 | 1 | Checksums of the replication crops | done (`results/49469599/crops_sha256.txt`) |
 | 2 | `--save_masks`, crops rerun on DGM4plus | done (job 49494928): crops byte-identical to the replication, so job 49469599 stays the clean baseline; masks in `crops/all/masks/` |
 | 3 | BLIP2-FlanT5-XL on MN5 | done |
-| 4 | DGM4 pristine subset | raw data and candidate pool on MN5 (`dgm4_origin.tar`, `dgm4_pool.tar`); pool crops job (49495475) running; sampling script written, to run on its `meta.csv` |
+| 4 | DGM4 pristine subset | in progress: raw data and candidate pool on MN5 (`dgm4_origin.tar`, `dgm4_pool.tar`); pool crops + masks job 49496019 running (`acc_debug`). Next: run `sample_dgm4_pristine.py` on its `meta.csv` (report any shortfall of 1-person images), build and upload `dgm4_pristine.tar`, make its crops and masks (`SPLIT=dgm4_pristine`) |
 | 5 | Container layer (spaCy, `en_core_web_sm`) | done: `hammer-sgs-nlp.sif` on MN5, tested locally (GPU, noun extraction) |
 | 6 | `degrade_crops.py` | done, tested locally on DGM4plus crops (all 9 degradation × level combinations, mask rule, reproducibility, side reuse) |
-| 7–10 | Captioning, scoring, evaluation scripts and SLURM array | not started |
-| 11–12 | Pilot, full runs, write-up | not started |
+| 7 | `caption_crops.py` (BLIP-base / BLIP2, GPU, prompts, caching) | not started. Includes the check that BLIP-base on GPU reproduces job 49469599 |
+| 8 | `score_pairs.py` (captions → s and labels) | not started |
+| 9 | `eval_degradation.py` (AUROC, Acc/F1 at τ = 0.55 and τ\*, flips, leakage, noun overlap without framing nouns) | not started |
+| 10 | `slurm_scripts/mn5/degrade.sh` (SLURM job array for the grid) | not started |
+| 11 | Pilot: 200 positives + 200 negatives (`--ids_file`), all conditions, C0 and C2 | not started. Tune severities (blur level 1 may be too weak), measure throughput, check caption length and prompt echo |
+| 12 | Full grids (C0, C1, C2, C2b), full-image setting, write-up in `RESULTS.md` | not started |
