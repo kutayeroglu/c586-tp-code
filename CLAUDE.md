@@ -100,6 +100,7 @@ rsync -a --partial ~/containers/hammer-sgs.sif mn5_data_transfer1:/gpfs/projects
 ```
 If the local Docker image is missing, `docker pull ghcr.io/kutayeroglu/hammer-sgs:latest` first (the ~3.7 GB torch layer is slow to pull on the home network), or rebuild it from the Dockerfile.
 Current image: torch 2.14.1+cu126, transformers 5.21.0, ultralytics 8.4.190 (Python 3.11).
+torch 2.14 in this image routes some GPU ops to Triton kernels even outside `torch.compile`, and Triton needs a C compiler, which the image doesn't have ("Failed to find C compiler"). Set `TORCH_DISABLE_NATIVE_JIT=1` (before importing torch) for GPU work; `semantic_fg_bg_blip.py` does this itself. YOLO crops aren't affected.
 For small additions, prefer layering on top of an existing verified image (`Bootstrap: localimage`) over a full rebuild: a full rebuild re-resolves every unpinned package and could change results.
 
 Run the pipeline from the run folder, offline, with the dataset in `$TMPDIR` (see `slurm_scripts/mn5/sgs.sh` for the full commands):

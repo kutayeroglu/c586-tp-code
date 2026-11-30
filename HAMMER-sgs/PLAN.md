@@ -97,10 +97,16 @@ The main setting applies them to the **crops, after segmentation**. This isolate
 |---|---|---|---|
 | C0 | BLIP-base (`Salesforce/blip-image-captioning-base`) | none | paper baseline |
 | C1 | BLIP2-FlanT5-XL (`Salesforce/blip2-flan-t5-xl`) | none | effect of the stronger captioner |
-| C2 | BLIP2-FlanT5-XL | "Describe the person or people. Do not mention image quality, blur, noise or distortion." / "Describe the place. Do not mention image quality, blur, noise or distortion." | the instruction, as asked |
-| C2b | BLIP2-FlanT5-XL | the same neutral prompt for FG and BG: "Describe what is in this image. Do not mention image quality, blur, noise or distortion." | separates the "omit quality" effect from the "person vs place" steering effect |
+| C2 | BLIP2-FlanT5-XL | "Question: Describe the person or people in this image. Do not mention image quality, blur, noise or distortion. Answer:" / "Question: Describe the place in this image. Do not mention image quality, blur, noise or distortion. Answer:" | the instruction, as asked; short answers |
+| C2f | BLIP2-FlanT5-XL | as C2 with "in one full sentence" after "this image", and `--min_new_tokens 8` | the same instruction with full-sentence answers, so C2 vs C2f shows how much answer length alone moves the scores |
+| C2b | BLIP2-FlanT5-XL | the same neutral prompt for FG and BG: "Question: Describe what is in this image. Do not mention image quality, blur, noise or distortion. Answer:" | separates the "omit quality" effect from the "person vs place" steering effect |
 
-- **One BLIP2 model for C1, C2 and C2b,** so the instruction effect isn't mixed with a model change.
+- **Prompt format (found in local tests, 2026-11-30):** BLIP2-FlanT5 was trained on `Question: … Answer:` prompts. Given the C2 instructions as plain sentences, it repeated them instead of answering (FG: "Describe the person or people in the image", BG: "Describe the scene."). In the `Question: … Answer:` format it answers. C2b worked either way.
+- **C2 answers are very short** on 3 test pairs (BG: "office", "a city", "hospital"), and s fell to 0.03–0.09, against 0.11–0.49 for C2b. This is the score-scale shift H4 expects from steering FG and BG toward different content, and short answers add to it. Per-captioner τ\* and AUROC (see "Metrics") are there because of this.
+- **Why C2f needs `--min_new_tokens` (decided 2026-11-30):** both versions are kept, C2 (short) and C2f (full sentence). Asking for a full sentence in the prompt doesn't work on its own. On the same 3 pairs, four wordings ("in one full sentence", "Write a detailed description of…", "Describe it in a sentence", an "A photo of" answer prefix) still gave 1–3 word BG answers ("a business office", "flooded"). FlanT5 answers questions briefly. A minimum of 8 new tokens gives phrases ("a city in the middle of a flooded street", "a man and an older woman talking"). The extra detail ("lightning", "silhouette") also appears in C1 and C2b captions of the same crops, so it looks real rather than invented. A minimum of 12 hit the 16-token cap and cut FG answers off ("… in front of a"). The leakage and noun analysis should check whether the forced length adds mask or quality words. All outputs are in `PROMPT_TESTS.md`.
+- **Mask words already appear:** BLIP2's BG captions often mention a "silhouette" (the blacked-out person); BLIP-base sometimes describes a person that was blacked out ("a man in a suit and tie holding a tablet" for a BG crop). Both count as mask words in the leakage analysis.
+
+- **One BLIP2 model for C1, C2, C2f and C2b,** so the instruction effect isn't mixed with a model change.
 - **Why BLIP2-FlanT5-XL (decided):**
   - It answers the research question as written, which names BLIP2.
   - It captions natively without a prompt, so C1 is a true no-instruction baseline.
@@ -137,16 +143,20 @@ The main setting applies them to the **crops, after segmentation**. This isolate
 
 ## Code changes
 
-The upstream scripts stay as they are, so the replication (job 49469599) can always be rerun. The new pieces:
+The upstream scripts are extended with opt-in options only: with default options they behave exactly as upstream, so the replication (job 49469599) can always be rerun. The pieces:
 
 1. **`make_fg_bg_crops_yolo.py`:** an opt-in `--save_masks` flag that writes the FG and BG masks and the per-image metadata (see "Masks"). The crops themselves don't change.
 2. **`scripts/degrade_crops.py`:** crops + masks + degradation + level → degraded FG and/or BG crops, with the deterministic seeds above.
-3. **`scripts/caption_crops.py`:** captions a folder of crops.
-   - Options: BLIP-base or BLIP2, `--device cuda`, `--prompt`, batching.
-   - Writes one CSV per (crop set, captioner, prompt), with the git commit and the degradation settings it was made with.
-   - Caching: each crop set (clean, or one degradation × level × side) is captioned once. FG-only, BG-only and both reuse those captions as different FG/BG pairings.
+3. **`scripts/semantic_fg_bg_blip.py`, extended (captioning and scoring; this replaced the planned `caption_crops.py` and `score_pairs.py`):** the upstream script already captions FG and BG crops and scores them with MiniLM, so it was extended instead of rewritten. New options:
+   - `--caption_model` also takes BLIP-2 (detected from the model config); `--caption_device cuda`; `--batch_size`; `--fg_prompt` / `--bg_prompt`; `--min_new_tokens` (for C2f); `--ids_file`.
+   - `--fg_cache` / `--bg_cache`: caption cache per crop set (CSV `id,caption` + a JSON of the settings that made it: model, dtype, device, batch size, `max_new_tokens`, `min_new_tokens`, prompt, resize, and the crop set's `condition.json` or "clean"). Cached captions are reused and new ones added; if the settings differ, the script stops. Each crop set (clean, or one degradation × level × side) is captioned once, and FG-only, BG-only and both reuse those captions as different FG/BG pairings.
+   - `--git_commit`, written to `<out_csv>.json` with every option and both crop sets' conditions.
+   - The output CSV keeps upstream's columns, so `score_sgs.py` and the evaluation read it as is. Similarity always runs on CPU, as upstream.
+   - Unreadable images still become ERROR rows (as upstream), but a failure of the captioner itself now stops the script: upstream turned it into ERROR rows, which hid a broken GPU setup (see below).
    - Degraded crop sets are made in `$TMPDIR` within the same job (see "Degradations") and never stored; only the CSVs go to `results/`.
-4. **`scripts/score_pairs.py`:** joins FG and BG captions by id, computes s with MiniLM, and writes the same CSV columns as `semantic_fg_bg_blip.py`.
+   - **Tested locally (2026-11-30):** on 30 random DGM4plus pairs (MN5 crops), the default options give rows identical to the upstream script and to job 49469599's CSV. CPU batch 8 and GPU batch 1 and 16 give identical captions to the default. The cache reuses captions exactly and stops on changed settings. BLIP2-FlanT5-XL runs (CPU, fp32).
+   - **GPU fix:** torch 2.14 routes some GPU ops to Triton kernels even in eager mode, and Triton needs a C compiler the image doesn't have, so every GPU caption failed. The script sets `TORCH_DISABLE_NATIVE_JIT=1` before importing torch; torch then uses its regular CUDA kernels.
+4. *(merged into 3)*
 5. **`scripts/eval_degradation.py`:** pooled metrics, τ\* calibration, CIs, flips, leakage and noun overlap, written as tables for `RESULTS.md`.
 6. **`slurm_scripts/mn5/degrade.sh`:** runs the grid as a SLURM job array, following `sgs.sh`'s conventions. Each task copies the clean crops and masks of one dataset into `$TMPDIR`, makes its degraded sets there, captions them with one captioner, and writes the caption CSVs to `results/`.
 7. **Container:** `hammer-sgs-nlp.sif` = `hammer-sgs.sif` + spaCy 3.8.18 + `en_core_web_sm` 3.8.0 (noun lemmas), layered (`Bootstrap: localimage`, `containers/hammer-sgs-nlp.def`) so no existing package changes; the build checks this. The replication keeps using `hammer-sgs.sif`. `accelerate` isn't needed: BLIP2 fits on one GPU with a plain `.to("cuda")`.
@@ -156,7 +166,7 @@ The upstream scripts stay as they are, so the replication (job 49469599) can alw
 Because degraded crops are shared between conditions (see "Seeds"), each degradation × level needs, per dataset, 4632 FG + 4632 BG = 9264 captions, whatever the target. For 9 degradation × level combinations plus clean, that's ≈ 93k captions per dataset, or **≈ 185k per captioner** for both datasets.
 
 - **C0 on CPU:** ~4 captions/s from the replication run, so about 13 h. Hence the move to GPU with batching; expect about an hour.
-- **BLIP2-FlanT5-XL, fp16, batched on an H100:** a guess of 20–40 captions/s, so roughly 1.5–2.5 h per variant, and 4–8 h for C1, C2 and C2b together.
+- **BLIP2-FlanT5-XL, fp16, batched on an H100:** a guess of 20–40 captions/s, so roughly 1.5–2.5 h per variant, and 6–10 h for C1, C2, C2f and C2b together.
 - **SLURM:** split the work into array tasks to stay within `acc_ehpc` time limits.
 
 ## Checks before the full grid
@@ -165,14 +175,14 @@ Because degraded crops are shared between conditions (see "Seeds"), each degrada
 - **C0 on GPU must reproduce the replication:** run clean DGM4plus with C0 on GPU and compare with job 49469599. Expect (almost) no label flips. If it differs, keep C0 on CPU for the comparison runs.
 - **Masked degradation stays inside the mask:** check the pixels outside the mask are still 0.
 - **Captions are sensible at the strongest severity:** look at 20 samples per condition.
-- **The prompt isn't echoed:** C2 and C2b answers don't repeat the prompt text, and 16 tokens doesn't cut them off.
+- **The prompt isn't echoed:** C2, C2f and C2b answers don't repeat the prompt text (they did in plain-sentence form; use `Question: … Answer:`), and 16 tokens doesn't cut them off.
 
 ## Phases
 
 1. **Prerequisites:** the DGM4 pristine subset (download, filter, tar, upload), BLIP2-FlanT5-XL weights, and the spaCy layer on the image.
-2. **Code:** items 1–6 above.
-3. **Pilot:** 200 positives + 200 negatives, all 28 conditions, C0 and C2. Tune the severities, measure throughput, and run the checks above.
-4. **Full grid with C0,** then full grids with C1, C2 and C2b.
+2. **Code:** the code changes above.
+3. **Pilot:** 200 positives + 200 negatives, all 28 conditions, C0, C2 and C2f. Tune the severities, measure throughput, and run the checks above.
+4. **Full grid with C0,** then full grids with C1, C2, C2f and C2b.
 5. **Secondary setting:** full-image degradation before YOLO ("both", middle severity), with the fallback rate.
 6. **Analysis and write-up** in `RESULTS.md`.
 
@@ -194,9 +204,8 @@ Because degraded crops are shared between conditions (see "Seeds"), each degrada
 | 4 | DGM4 pristine subset | done: 4632 negatives matching DGM4plus's person mix exactly (`datasets/dgm4_pristine.tar`), crops and masks in `crops/dgm4_pristine/` (job 49530073); see `RESULTS.md` |
 | 5 | Container layer (spaCy, `en_core_web_sm`) | done: `hammer-sgs-nlp.sif` on MN5, tested locally (GPU, noun extraction) |
 | 6 | `degrade_crops.py` | done, tested locally on DGM4plus crops (all 9 degradation × level combinations, mask rule, reproducibility, side reuse) |
-| 7 | `caption_crops.py` (BLIP-base / BLIP2, GPU, prompts, caching) | not started. Includes the check that BLIP-base on GPU reproduces job 49469599 |
-| 8 | `score_pairs.py` (captions → s and labels) | not started |
+| 7 + 8 | Captioning and scoring: `semantic_fg_bg_blip.py` extended (BLIP2, GPU, batching, prompts, caching, provenance) | done, tested locally (see "Code changes" 3), including `--min_new_tokens` for C2f. Still to check on MN5: BLIP-base on GPU reproduces job 49469599 (full set), and BLIP2 speed in fp16 on an H100 |
 | 9 | `eval_degradation.py` (AUROC, Acc/F1 at τ = 0.55 and τ\*, flips, leakage, noun overlap without framing nouns) | not started |
 | 10 | `slurm_scripts/mn5/degrade.sh` (SLURM job array for the grid) | not started |
-| 11 | Pilot: 200 positives + 200 negatives (`--ids_file`), all conditions, C0 and C2 | not started. Tune severities (blur level 1 may be too weak), measure throughput, check caption length and prompt echo |
-| 12 | Full grids (C0, C1, C2, C2b), full-image setting, write-up in `RESULTS.md` | not started |
+| 11 | Pilot: 200 positives + 200 negatives (`--ids_file`), all conditions, C0, C2 and C2f | not started. Tune severities (blur level 1 may be too weak), measure throughput, check caption length and prompt echo |
+| 12 | Full grids (C0, C1, C2, C2f, C2b), full-image setting, write-up in `RESULTS.md` | not started |
