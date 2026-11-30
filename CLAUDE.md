@@ -137,7 +137,7 @@ Results: `/gpfs/projects/etur166/boga222803/hammer-sgs/results/<jobid>/semantic_
 Each job scores the CSV with `HAMMER-sgs/scripts/score_sgs.py` in the paper's Table 1 format and saves it as `scores_<split>.txt` in the same folder (also printed in the `.out` log). The upstream repo has no scoring code; the script follows the paper's one-class definitions (every sample is inconsistent, so Acc = fraction labelled Mismatch and F1 = 2·Acc/(1+Acc)). `--threshold` recomputes the labels at another τ from the CSV's `sts01` column.
 
 ## QoS
-- Debug and test jobs: `--qos=acc_debug`.
+- Debug and test jobs: `--qos=acc_debug`. Only one job per user can be queued or running on it at a time; a second `sbatch` fails with `QOSMaxSubmitJobPerUserLimit`, so submit the next job only after the previous one ends.
 - Full runs: `--qos=acc_ehpc`.
 
 Don't use `--chdir=.` in new scripts: it would run the job wherever it was submitted from.

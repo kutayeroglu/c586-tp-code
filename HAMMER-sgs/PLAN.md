@@ -157,7 +157,7 @@ The upstream scripts are extended with opt-in options only: with default options
    - **Tested locally (2026-11-30):** on 30 random DGM4plus pairs (MN5 crops), the default options give rows identical to the upstream script and to job 49469599's CSV. CPU batch 8 and GPU batch 1 and 16 give identical captions to the default. The cache reuses captions exactly and stops on changed settings. BLIP2-FlanT5-XL runs (CPU, fp32).
    - **GPU fix:** torch 2.14 routes some GPU ops to Triton kernels even in eager mode, and Triton needs a C compiler the image doesn't have, so every GPU caption failed. The script sets `TORCH_DISABLE_NATIVE_JIT=1` before importing torch; torch then uses its regular CUDA kernels.
 4. *(merged into 3)*
-5. **`scripts/eval_degradation.py`:** pooled metrics, τ\* calibration, CIs, flips, leakage and noun overlap, written as tables for `RESULTS.md`.
+5. **`scripts/eval_degradation.py`:** pooled metrics, τ\* calibration, CIs, flips, leakage and noun overlap, written as tables for `RESULTS.md`. Built in pieces 9a–9g (see "Progress").
 6. **`slurm_scripts/mn5/degrade.sh`:** runs the grid as a SLURM job array, following `sgs.sh`'s conventions. Each task copies the clean crops and masks of one dataset into `$TMPDIR`, makes its degraded sets there, captions them with one captioner, and writes the caption CSVs to `results/`.
 7. **Container:** `hammer-sgs-nlp.sif` = `hammer-sgs.sif` + spaCy 3.8.18 + `en_core_web_sm` 3.8.0 (noun lemmas), layered (`Bootstrap: localimage`, `containers/hammer-sgs-nlp.def`) so no existing package changes; the build checks this. The replication keeps using `hammer-sgs.sif`. `accelerate` isn't needed: BLIP2 fits on one GPU with a plain `.to("cuda")`.
 
@@ -165,14 +165,14 @@ The upstream scripts are extended with opt-in options only: with default options
 
 Because degraded crops are shared between conditions (see "Seeds"), each degradation × level needs, per dataset, 4632 FG + 4632 BG = 9264 captions, whatever the target. For 9 degradation × level combinations plus clean, that's ≈ 93k captions per dataset, or **≈ 185k per captioner** for both datasets.
 
-- **C0 on CPU:** ~4 captions/s from the replication run, so about 13 h. Hence the move to GPU with batching; expect about an hour.
-- **BLIP2-FlanT5-XL, fp16, batched on an H100:** a guess of 20–40 captions/s, so roughly 1.5–2.5 h per variant, and 6–10 h for C1, C2, C2f and C2b together.
+- **C0 on CPU:** ~4 captions/s from the replication run, so about 13 h. On GPU with batch 32: ~60 captions/s, identical captions (job 49533888), so about 50 min.
+- **BLIP2-FlanT5-XL, fp16, batch 32 on an H100:** ~65 captions/s measured without a prompt (job 49533964), so about 50 min per variant and 3–4 h for C1, C2, C2f and C2b together. Prompts and `--min_new_tokens` may slow it a little.
 - **SLURM:** split the work into array tasks to stay within `acc_ehpc` time limits.
 
 ## Checks before the full grid
 
 - **Crops made with `--save_masks` match the replication's crops** byte for byte; otherwise rerun the clean baseline on them (see "Masks").
-- **C0 on GPU must reproduce the replication:** run clean DGM4plus with C0 on GPU and compare with job 49469599. Expect (almost) no label flips. If it differs, keep C0 on CPU for the comparison runs.
+- **C0 on GPU must reproduce the replication:** done. Batch 1 and batch 32 on GPU give captions and scores identical to job 49469599 (jobs 49533513, 49533888).
 - **Masked degradation stays inside the mask:** check the pixels outside the mask are still 0.
 - **Captions are sensible at the strongest severity:** look at 20 samples per condition.
 - **The prompt isn't echoed:** C2, C2f and C2b answers don't repeat the prompt text (they did in plain-sentence form; use `Question: … Answer:`), and 16 tokens doesn't cut them off.
@@ -185,6 +185,11 @@ Because degraded crops are shared between conditions (see "Seeds"), each degrada
 4. **Full grid with C0,** then full grids with C1, C2, C2f and C2b.
 5. **Secondary setting:** full-image degradation before YOLO ("both", middle severity), with the fallback rate.
 6. **Analysis and write-up** in `RESULTS.md`.
+
+### Course reports (decided 2026-11-30)
+The project is reported twice for the course:
+- **Progress report:** what happens, plus a first "why". Detection metrics, flips and score shifts (9a–9d, 9g) answer "how do the degradations change SGS decisions", and the captioner comparison answers whether BLIP2 reduces the effects. Quality-word leakage (9e) is included too: it's a word search over captions already made, and the most direct evidence for H1 and H2.
+- **Final report:** adds noun overlap (9f, needs spaCy and the framing-noun list) for the rest of the "why".
 
 ## Open decisions
 
@@ -204,8 +209,14 @@ Because degraded crops are shared between conditions (see "Seeds"), each degrada
 | 4 | DGM4 pristine subset | done: 4632 negatives matching DGM4plus's person mix exactly (`datasets/dgm4_pristine.tar`), crops and masks in `crops/dgm4_pristine/` (job 49530073); see `RESULTS.md` |
 | 5 | Container layer (spaCy, `en_core_web_sm`) | done: `hammer-sgs-nlp.sif` on MN5, tested locally (GPU, noun extraction) |
 | 6 | `degrade_crops.py` | done, tested locally on DGM4plus crops (all 9 degradation × level combinations, mask rule, reproducibility, side reuse) |
-| 7 + 8 | Captioning and scoring: `semantic_fg_bg_blip.py` extended (BLIP2, GPU, batching, prompts, caching, provenance) | done, tested locally (see "Code changes" 3), including `--min_new_tokens` for C2f. Still to check on MN5: BLIP-base on GPU reproduces job 49469599 (full set), and BLIP2 speed in fp16 on an H100 |
-| 9 | `eval_degradation.py` (AUROC, Acc/F1 at τ = 0.55 and τ\*, flips, leakage, noun overlap without framing nouns) | not started |
+| 7 + 8 | Captioning and scoring: `semantic_fg_bg_blip.py` extended (BLIP2, GPU, batching, prompts, caching, provenance) | done, tested locally (see "Code changes" 3), including `--min_new_tokens` for C2f. Checked on MN5: BLIP-base on GPU (batch 1 and 32) reproduces job 49469599 exactly; BLIP2 fp16 batch 32 runs at ~65 captions/s (see `RESULTS.md`) |
+| 9a | `eval_degradation.py`: load and pair results. Read one captioner's CSVs (positives and negatives, clean and the 27 degraded conditions), join by id with clean s, captions and label; drop and count ERROR rows. Fixes the result naming that item 10 writes | not started; do together with 10 |
+| 9b | Detection metrics per condition on the pooled set: AUROC, Acc/F1 at τ = 0.55, τ\* (fixed-seed 20/80 split, max F1 on clean calibration, frozen), one-class Table 1 numbers on DGM4plus | not started |
+| 9c | Paired bootstrap CIs (1000 resamples, same ids for both conditions) for ΔAUROC, ΔF1 and mean Δs | not started |
+| 9d | Flip rate vs clean (overall, per class, per direction), McNemar test, score shift Δs (mean, CI, distribution plot) | not started |
+| 9e | Quality- and mask-word leakage: share of captions per side, flip rate by leakage in neither / one / both captions (tests H1, H2) | not started; progress report |
+| 9f | Noun overlap: Jaccard of lemmatized FG/BG nouns without framing nouns, change from clean, correlation with s (`hammer-sgs-nlp.sif`) | not started; final version |
+| 9g | Output: Markdown tables for `RESULTS.md` and one CSV of all numbers | not started |
 | 10 | `slurm_scripts/mn5/degrade.sh` (SLURM job array for the grid) | not started |
 | 11 | Pilot: 200 positives + 200 negatives (`--ids_file`), all conditions, C0, C2 and C2f | not started. Tune severities (blur level 1 may be too weak), measure throughput, check caption length and prompt echo |
 | 12 | Full grids (C0, C1, C2, C2f, C2b), full-image setting, write-up in `RESULTS.md` | not started |
