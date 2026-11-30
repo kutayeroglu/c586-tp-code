@@ -69,7 +69,6 @@ def main():
 
     pool_dir = Path(args.pool_dir)
     pool = json.load(open(pool_dir / f"{pool_dir.resolve().name}.json", encoding="utf-8"))
-    by_id = {str(r["id"]): r for r in pool}
     pool_meta = {m["id"]: m for m in read_meta(args.pool_meta) if m["fallback"] == "none"}
     target = collections.Counter(m["n_persons"] for m in read_meta(args.target_meta))
     n = args.n or sum(target.values())

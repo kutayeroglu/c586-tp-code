@@ -46,7 +46,7 @@ The paper's one-class Table 1 numbers on DGM4plus alone are still reported, for 
   - Sizes vary: most are 426×256, others 384×256 or larger (e.g. 976×549). DGM4plus is 400×256.
 - **Matching DGM4plus (decided):**
   1. **Candidate pool** (`scripts/build_dgm4_pristine.py`, run locally): keep images with 2–3 faces, and face-aware crop them to 400×256 like DGM4plus's generator (scale to cover 400×256, cut a window centered on the faces, drop images where a face would fall outside it). Result: 60,931 images, on MN5 as `datasets/dgm4_pool.tar`.
-  2. **YOLO person counts:** crops and masks on the pool on MN5 (`SPLIT=dgm4_pool STAGE=crops CROPS_ARGS="--save_masks"`).
+  2. **YOLO person counts:** crops and masks on the pool on MN5 (`SPLIT=dgm4_pool STAGE=crops CROPS_ARGS="--save_masks"`, job 49496019). Only its `meta.csv` was needed; it's kept in `results/49496019/meta.csv`, and the pool crops (~244k files) were deleted.
   3. **Sample 4632** (`scripts/sample_dgm4_pristine.py`, fixed seed) so the YOLO person counts match DGM4plus's exactly (1 / 2 / 3 persons: 1033 / 1588 / 2011). More people means a larger FG crop, which could shift scores by itself. Within each count, images are spread over the four news sources in proportion to the pool. Images where YOLO found no person are never picked. If a count has too few images, all are taken and the shortfall is reported, not filled in from other counts.
   - MTCNN's face counts are noisy (some boxes are false detections or tiny background faces), which is another reason to match on YOLO's counts.
 - **Storage:** one tar at `/gpfs/projects/etur166/boga222803/datasets/dgm4_pristine.tar`, with the same layout as `dgm4plus.tar`.
@@ -85,6 +85,9 @@ The main setting applies them to the **crops, after segmentation**. This isolate
 - **Seeds:** each image's seed comes from `(id, side, degradation, level)`, so every run gives the same degraded crops. The seed doesn't depend on which sides a condition degrades, so a degraded FG crop is identical in "FG only" and "both" (and likewise for BG). Each degradation × level therefore needs one degraded FG set and one degraded BG set; the three conditions are pairings of these with the clean crops at scoring time.
 - **Warp at the frame edges:** content is reflected there. A constant (black) border pulled black strips into the crop along its edges, a side effect a captioner could describe. In return, strong warps can show a little mirrored content at an edge.
 - **Pilot and test subsets:** pass the ids explicitly (`--ids_file`), so every condition and dataset uses the same samples. Never take the first N sorted ids: they group by class (all DGM4plus origin ids start with 100).
+- **Degraded crops live only in `$TMPDIR` (decided):** each captioning job makes the degraded crops it needs in `$TMPDIR` with `degrade_crops.py`, captions them, and keeps only the caption CSVs. Storing them would put ~170k small files on GPFS (9 degradation × level combinations × FG and BG × 2 datasets), which slows it down badly.
+  - Costs: to look at a degraded crop later, regenerate it. The seeds make this exact, and it takes seconds for a few ids or ~2.5 min for a full set on CPU. Each captioner job degrades again, which is minutes next to hours of captioning.
+  - A regenerated crop matches only if `degrade_crops.py` is unchanged, so every caption CSV records the git commit it was made with (and `condition.json`'s settings).
 - **Conditions:** 1 clean + 3 degradations × 3 severities × 3 targets = **28 per dataset**.
 - **Secondary setting (realistic):** degrade the **full image before YOLO**, for "both" only, at the middle severity. Report how often YOLO falls back to the center square, since that mixes segmentation failures with captioning effects.
 
@@ -140,11 +143,12 @@ The upstream scripts stay as they are, so the replication (job 49469599) can alw
 2. **`scripts/degrade_crops.py`:** crops + masks + degradation + level → degraded FG and/or BG crops, with the deterministic seeds above.
 3. **`scripts/caption_crops.py`:** captions a folder of crops.
    - Options: BLIP-base or BLIP2, `--device cuda`, `--prompt`, batching.
-   - Writes one CSV per (crop folder, captioner, prompt).
+   - Writes one CSV per (crop set, captioner, prompt), with the git commit and the degradation settings it was made with.
    - Caching: each crop set (clean, or one degradation × level × side) is captioned once. FG-only, BG-only and both reuse those captions as different FG/BG pairings.
+   - Degraded crop sets are made in `$TMPDIR` within the same job (see "Degradations") and never stored; only the CSVs go to `results/`.
 4. **`scripts/score_pairs.py`:** joins FG and BG captions by id, computes s with MiniLM, and writes the same CSV columns as `semantic_fg_bg_blip.py`.
 5. **`scripts/eval_degradation.py`:** pooled metrics, τ\* calibration, CIs, flips, leakage and noun overlap, written as tables for `RESULTS.md`.
-6. **`slurm_scripts/mn5/degrade.sh`:** runs the grid as a SLURM job array (one task per dataset × condition × captioner), following `sgs.sh`'s conventions.
+6. **`slurm_scripts/mn5/degrade.sh`:** runs the grid as a SLURM job array, following `sgs.sh`'s conventions. Each task copies the clean crops and masks of one dataset into `$TMPDIR`, makes its degraded sets there, captions them with one captioner, and writes the caption CSVs to `results/`.
 7. **Container:** `hammer-sgs-nlp.sif` = `hammer-sgs.sif` + spaCy 3.8.18 + `en_core_web_sm` 3.8.0 (noun lemmas), layered (`Bootstrap: localimage`, `containers/hammer-sgs-nlp.def`) so no existing package changes; the build checks this. The replication keeps using `hammer-sgs.sif`. `accelerate` isn't needed: BLIP2 fits on one GPU with a plain `.to("cuda")`.
 
 ## Compute estimate (rough, to be measured in the pilot)
@@ -174,6 +178,7 @@ Because degraded crops are shared between conditions (see "Seeds"), each degrada
 
 ## Open decisions
 
+- **Clean crops and masks as one tar per set:** `crops/all` and `crops/dgm4_pristine` are folders of ~18.5k small files each on GPFS, which jobs read many times. Storing each as a tar and unpacking it into `$TMPDIR` would match the dataset convention. Not decided yet.
 - **`max_new_tokens`:** 16 for all (paper-faithful), or a larger shared value if 16 cuts off BLIP2.
 - **Final severities:** after the pilot.
 - **Image-level setting:** whether to include it, and at which severities.
@@ -186,7 +191,7 @@ Because degraded crops are shared between conditions (see "Seeds"), each degrada
 | 1 | Checksums of the replication crops | done (`results/49469599/crops_sha256.txt`) |
 | 2 | `--save_masks`, crops rerun on DGM4plus | done (job 49494928): crops byte-identical to the replication, so job 49469599 stays the clean baseline; masks in `crops/all/masks/` |
 | 3 | BLIP2-FlanT5-XL on MN5 | done |
-| 4 | DGM4 pristine subset | in progress: raw data and candidate pool on MN5 (`dgm4_origin.tar`, `dgm4_pool.tar`); pool crops + masks job 49496019 running (`acc_debug`). Next: run `sample_dgm4_pristine.py` on its `meta.csv` (report any shortfall of 1-person images), build and upload `dgm4_pristine.tar`, make its crops and masks (`SPLIT=dgm4_pristine`) |
+| 4 | DGM4 pristine subset | done: 4632 negatives matching DGM4plus's person mix exactly (`datasets/dgm4_pristine.tar`), crops and masks in `crops/dgm4_pristine/` (job 49530073); see `RESULTS.md` |
 | 5 | Container layer (spaCy, `en_core_web_sm`) | done: `hammer-sgs-nlp.sif` on MN5, tested locally (GPU, noun extraction) |
 | 6 | `degrade_crops.py` | done, tested locally on DGM4plus crops (all 9 degradation × level combinations, mask rule, reproducibility, side reuse) |
 | 7 | `caption_crops.py` (BLIP-base / BLIP2, GPU, prompts, caching) | not started. Includes the check that BLIP-base on GPU reproduces job 49469599 |
