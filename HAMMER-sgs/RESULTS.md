@@ -145,3 +145,32 @@ Job 49540488 (`slurm_scripts/mn5/vqa.sh`, `IDS_TAG=pilot`, 1 min 33 s, run from 
 - BLIP2 mostly answers the same way regardless of the image ("yes" for Q0 and Q2, "no" for Q1): answer bias rather than a judgement.
 - Where there is a signal, it points the wrong way: the inconsistent DGM4plus images get *more* "yes, it fits" than the real, consistent photos. The likely cause is domain: the synthetic images look clean and well composed, the real ones don't. So with DGM4plus vs DGM4 pristine, a detector can partly succeed or fail on synthetic vs real rather than on consistency; the swap test above avoids this.
 - Not pursued further for the progress report (see PLAN.md, "Scope after the pilot").
+
+## A language judge instead of the cosine (2026-11-30)
+
+SGS's last step compares the FG caption and the BG caption with MiniLM cosine similarity, which measures shared topic, not whether the person fits the place. Here only that step changes: `scripts/llm_judge.py` gives both captions to FlanT5-XL (text only: the language model of the BLIP2-FlanT5-XL checkpoint, which BLIP2 keeps frozen; no image) in one yes/no question and scores p_yes = P(yes) / (P(yes) + P(no)) of the first answer token. The captions are the existing ones; nothing is re-captioned.
+
+Questions (`{fg}`, `{bg}` = the captions):
+- P0: "Person: {fg}. Place: {bg}. Question: Is it plausible that this person is in this place? Answer:"
+- P1: "Question: One part of a photo shows {fg}. The rest of the photo shows {bg}. Do these two parts belong to the same real photo? Answer:"
+- P2: "Question: Would you expect to see {fg} in {bg}? Answer:"
+
+Sanity check (local, hand-written pairs): P0 gives 0.97–1.00 for fitting pairs (football player / stadium, surgeon / operating room, suit / office, swimsuits / beach) and 0.01–0.06 for odd ones, except suit / snowy mountain top (0.60); P1 separates them too (0.42–0.73 vs 0.03–0.06).
+
+Job 49541664 (`slurm_scripts/mn5/judge.sh`, 3 min 54 s, run from a scratch copy, so commit `unknown`): all three questions on the full C0 sets (jobs 49469599, 49539350) and the pilot's clean C0, C2 and C2f captions, with 3 swapped versions of each negative set (the same swaps as `swap_test.py`). Evaluated with `scripts/eval_judge.py` (tables in `results/49541664/*.md`). On the pilot, the question is chosen on the 80 calibration pairs only: P1 is best for every captioner (calibration AUROC 0.641 / 0.628 / 0.768 for C0 / C2 / C2f). AUROC (0.5 = chance):
+
+| Captions | Test | SGS cosine | FlanT5 judge, P1 |
+|---|---|---|---|
+| C0, full sets | DGM4plus vs pristine (4632 + 4632) | 0.563 [0.551, 0.575] | 0.584 [0.573, 0.596] |
+| C0, full sets | swap test (3 shuffles) | 0.630–0.636 | 0.653–0.657 |
+| C0, pilot | DGM4plus vs pristine, 320 evaluation pairs | 0.537 [0.473, 0.600] | 0.541 [0.479, 0.601] |
+| C0, pilot | swap test | 0.622 (20 shuffles) | 0.617–0.636 |
+| C2, pilot | DGM4plus vs pristine, evaluation pairs | 0.547 [0.483, 0.611] | 0.678 [0.621, 0.735] |
+| C2, pilot | swap test | 0.546 | 0.587–0.600 |
+| C2f, pilot | DGM4plus vs pristine, evaluation pairs | 0.586 [0.524, 0.649] | 0.655 [0.594, 0.713] |
+| C2f, pilot | swap test | 0.610 | 0.644–0.677 |
+
+- The judge beats the cosine, mainly with the instruction captions (C2, C2f: +0.05 to +0.13 AUROC on both tests). With plain BLIP-base captions (C0) the gain is small (0.00–0.02): those captions don't carry what a plausibility judgement needs. So the combination that helps is instructed captions + a language judge.
+- It is still far from a good detector (best ≈ 0.68).
+- The wording matters: P0 is at or below chance on DGM4plus vs pristine (full C0: 0.488), P2 in between (all numbers in the tables).
+- Next: a cross-encoder trained on real vs swapped caption pairs (PLAN.md, "Step 2").
