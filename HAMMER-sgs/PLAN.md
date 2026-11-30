@@ -210,13 +210,13 @@ The project is reported twice for the course:
 | 5 | Container layer (spaCy, `en_core_web_sm`) | done: `hammer-sgs-nlp.sif` on MN5, tested locally (GPU, noun extraction) |
 | 6 | `degrade_crops.py` | done, tested locally on DGM4plus crops (all 9 degradation × level combinations, mask rule, reproducibility, side reuse) |
 | 7 + 8 | Captioning and scoring: `semantic_fg_bg_blip.py` extended (BLIP2, GPU, batching, prompts, caching, provenance) | done, tested locally (see "Code changes" 3), including `--min_new_tokens` for C2f. Checked on MN5: BLIP-base on GPU (batch 1 and 32) reproduces job 49469599 exactly; BLIP2 fp16 batch 32 runs at ~65 captions/s (see `RESULTS.md`) |
-| 9a | `eval_degradation.py`: load and pair results. Read one captioner's CSVs (positives and negatives, clean and the 27 degraded conditions), join by id with clean s, captions and label; drop and count ERROR rows. Fixes the result naming that item 10 writes | not started; do together with 10 |
+| 9a | `eval_degradation.py`: load and pair results. Read one captioner's CSVs (positives and negatives, clean and the 27 degraded conditions), join by id with clean s, captions and label; drop and count ERROR rows. Fixes the result naming that item 10 writes | done: tested on the `degrade.sh` smoke runs (writes `pairs.csv`, `load_report.txt`) |
 | 9b | Detection metrics per condition on the pooled set: AUROC, Acc/F1 at τ = 0.55, τ\* (fixed-seed 20/80 split, max F1 on clean calibration, frozen), one-class Table 1 numbers on DGM4plus | not started |
 | 9c | Paired bootstrap CIs (1000 resamples, same ids for both conditions) for ΔAUROC, ΔF1 and mean Δs | not started |
 | 9d | Flip rate vs clean (overall, per class, per direction), McNemar test, score shift Δs (mean, CI, distribution plot) | not started |
 | 9e | Quality- and mask-word leakage: share of captions per side, flip rate by leakage in neither / one / both captions (tests H1, H2) | not started; progress report |
 | 9f | Noun overlap: Jaccard of lemmatized FG/BG nouns without framing nouns, change from clean, correlation with s (`hammer-sgs-nlp.sif`) | not started; final version |
 | 9g | Output: Markdown tables for `RESULTS.md` and one CSV of all numbers | not started |
-| 10 | `slurm_scripts/mn5/degrade.sh` (SLURM job array for the grid) | not started |
+| 10 | `slurm_scripts/mn5/degrade.sh` (one captioner, both datasets, all conditions; `DEGS` and `IDS_TAG` select sets and ids) | done: smoke tests on MN5 (jobs 49536170, 49536660, 49536796); degraded crops reproducible across nodes and a laptop, checksums in `<dataset>/degraded_sha256.txt` |
 | 11 | Pilot: 200 positives + 200 negatives (`--ids_file`), all conditions, C0, C2 and C2f | not started. Tune severities (blur level 1 may be too weak), measure throughput, check caption length and prompt echo |
 | 12 | Full grids (C0, C1, C2, C2f, C2b), full-image setting, write-up in `RESULTS.md` | not started |
