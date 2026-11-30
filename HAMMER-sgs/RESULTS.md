@@ -6,7 +6,7 @@ Output files are in `/gpfs/projects/etur166/boga222803/hammer-sgs/results/<jobid
 ## Replication of the SGS paper's Table 1
 
 Job 49469599 (2026-11-27): `SPLIT=all`, `STAGE=all`, `--qos=acc_ehpc`. It took 37 minutes on 1 H100; most of that is the semantic stage, which runs on CPU.
-Files: `semantic_blip_all.csv`, `scores_all.txt`, and `crops_sha256.txt` (one sha256 per crop in `crops/all/{fg,bg}`, recorded 2026-11-28 before any rerun). To check later crops against it: `cd /gpfs/projects/etur166/boga222803/hammer-sgs/crops/all && sha256sum -c --quiet ../../results/49469599/crops_sha256.txt`.
+Files: `semantic_blip_all.csv`, `scores_all.txt`, and `crops_sha256.txt` (one sha256 per crop in `crops/all/{fg,bg}`, recorded 2026-11-28 before any rerun). The crops are now kept as `crops/all.tar` (see "Other runs", 2026-11-30); to check them against it: `mkdir -p /tmp/c && tar -xf /gpfs/projects/etur166/boga222803/hammer-sgs/crops/all.tar -C /tmp/c fg bg && cd /tmp/c && sha256sum -c --quiet /gpfs/projects/etur166/boga222803/hammer-sgs/results/49469599/crops_sha256.txt` (use `$TMPDIR` inside a job).
 
 The evaluation is one-class: every sample is FG–BG inconsistent. So Acc is the fraction labelled Mismatch at τ = 0.55, and F1 = 2·Acc/(1+Acc).
 
@@ -67,3 +67,6 @@ In date order.
   - Job 49533513, BLIP-base on GPU, batch 1 (`SEMANTIC_ARGS="--caption_device cuda"`), 14 min 51 s: all 4632 captions and scores identical to job 49469599's CPU run, no label flips. About 12 captions/s.
   - Job 49533888, BLIP-base on GPU, batch 32 (`--caption_device cuda --batch_size 32`), 3 min 41 s: again identical to job 49469599. About 60 captions/s. This is the C0 setup for the degradation grid.
   - Job 49533964, BLIP2-FlanT5-XL without a prompt (C1), fp16, batch 32, on 1000 random DGM4plus pairs (`ids/dgm4plus_speed1000.txt`, seed 0), 2 min 9 s: 2000 captions in 30 s, about 65 captions/s; no errors. A first look at C1 on these 1000 pairs: s 0.295±0.157 (median 0.272), 93.2% Mismatch at τ = 0.55, against 0.265±0.157 and 94.6% for BLIP-base on all 4632.
+- Crops stored as tars (2026-11-30): `crops/all`, `crops/dgm4_pristine` and the old debug `crops/val` were ~38.5k small files on GPFS. `crops/all.tar` (sha256 d47532c6…8b85) and `crops/dgm4_pristine.tar` (sha256 4d9ebf78…d000) hold fg/, bg/ and masks/ (18,529 files each), identical file by file to the folders; `all.tar` also matches `results/49469599/crops_sha256.txt` and `results/49494928/masks_sha256.txt`. The folders were then deleted. `sgs.sh` now writes and reads these tars, tested with:
+  - Job 49534844, `STAGE=semantic SPLIT=all`, BLIP-base on GPU, batch 32, crops unpacked from `all.tar`: identical to job 49469599.
+  - Job 49534911, `STAGE=all SPLIT=val CROPS_ARGS="--save_masks"`, then BLIP2 with the C2 prompts (`FG_PROMPT`/`BG_PROMPT`) on 50 pairs: `OK:737 Skipped:13`, `crops/val.tar` written (737 fg, 737 bg, 1474 masks, `meta.csv`), prompts passed intact, short C2 answers ("a man with a backpack" / "football field"), no errors. `val.tar` replaces the old `crops/val` from job 49468337.

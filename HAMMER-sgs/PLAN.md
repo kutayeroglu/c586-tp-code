@@ -85,6 +85,7 @@ The main setting applies them to the **crops, after segmentation**. This isolate
 - **Seeds:** each image's seed comes from `(id, side, degradation, level)`, so every run gives the same degraded crops. The seed doesn't depend on which sides a condition degrades, so a degraded FG crop is identical in "FG only" and "both" (and likewise for BG). Each degradation × level therefore needs one degraded FG set and one degraded BG set; the three conditions are pairings of these with the clean crops at scoring time.
 - **Warp at the frame edges:** content is reflected there. A constant (black) border pulled black strips into the crop along its edges, a side effect a captioner could describe. In return, strong warps can show a little mirrored content at an edge.
 - **Pilot and test subsets:** pass the ids explicitly (`--ids_file`), so every condition and dataset uses the same samples. Never take the first N sorted ids: they group by class (all DGM4plus origin ids start with 100).
+- **Clean crops and masks are one tar per set (decided 2026-11-30):** `crops/all.tar` and `crops/dgm4_pristine.tar` (18,529 files each: fg, bg, masks with `meta.csv`), checked file by file against the folders and, for `all`, against the recorded checksums. Jobs unpack them into `$TMPDIR`, as with the datasets.
 - **Degraded crops live only in `$TMPDIR` (decided):** each captioning job makes the degraded crops it needs in `$TMPDIR` with `degrade_crops.py`, captions them, and keeps only the caption CSVs. Storing them would put ~170k small files on GPFS (9 degradation × level combinations × FG and BG × 2 datasets), which slows it down badly.
   - Costs: to look at a degraded crop later, regenerate it. The seeds make this exact, and it takes seconds for a few ids or ~2.5 min for a full set on CPU. Each captioner job degrades again, which is minutes next to hours of captioning.
   - A regenerated crop matches only if `degrade_crops.py` is unchanged, so every caption CSV records the git commit it was made with (and `condition.json`'s settings).
@@ -193,7 +194,6 @@ The project is reported twice for the course:
 
 ## Open decisions
 
-- **Clean crops and masks as one tar per set:** `crops/all` and `crops/dgm4_pristine` are folders of ~18.5k small files each on GPFS, which jobs read many times. Storing each as a tar and unpacking it into `$TMPDIR` would match the dataset convention. Not decided yet.
 - **`max_new_tokens`:** 16 for all (paper-faithful), or a larger shared value if 16 cuts off BLIP2.
 - **Final severities:** after the pilot.
 - **Image-level setting:** whether to include it, and at which severities.

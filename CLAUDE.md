@@ -42,10 +42,12 @@ Large files in `/gpfs/projects/etur166/boga222803`:
 │                               #   (image paths in the metadata resolve when extracted to the same folder); 4.5 GB, sha256 fbc10129…bd8e
 ├── datasets/dgm4_pool.tar      # DGM4 pristine candidate pool: dgm4_pool/dgm4_pool.json + dgm4_pool/images/ (60,931 at 400x256,
 │                               #   scripts/build_dgm4_pristine.py); 2.5 GB, sha256 21b50ae8…e7d1
+├── datasets/dgm4_pristine.tar  # DGM4 pristine negatives: dgm4_pristine/dgm4_pristine.json + images/ (4632, sampled from the pool by
+│                               #   scripts/sample_dgm4_pristine.py to match DGM4plus's person mix); 192 MB, sha256 181a5d52…18f9
 ├── models/yolov8s-seg.pt       # YOLOv8-seg weights for the crops stage
 ├── hf_cache/hub/               # HF cache (HF_HOME): Salesforce/blip-image-captioning-base, sentence-transformers/all-MiniLM-L6-v2,
 │                               #   Salesforce/blip2-flan-t5-xl (revision 0eb0d3b, safetensors only)
-└── hammer-sgs/                 # job outputs: crops/<split>/ (with masks/ when made with --save_masks), results/<jobid>/
+└── hammer-sgs/                 # job outputs: crops/<split>.tar (fg/ bg/, masks/ with --save_masks), results/<jobid>/
 ```
 They were staged locally and uploaded through the transfer node:
 ```bash
@@ -131,7 +133,7 @@ The planned degradation experiments (blur, noise and warp on FG, BG or both, wit
 Compute nodes are offline, so the job runs with `HF_HUB_OFFLINE=1` and `YOLO_OFFLINE=1`, reading models from project storage.
 
 Logs: `/gpfs/scratch/etur166/boga222803/hammer-sgs/logs/<jobid>_hammer-sgs.{out,err}`.
-Crops: `/gpfs/projects/etur166/boga222803/hammer-sgs/crops/<split>/{fg,bg}/`. The crops stage deletes and recreates this folder every time, so each run keeps the same image for each shared id (the first in the JSON); `STAGE=semantic` reuses the crops already there. Don't pass `--overwrite` in `CROPS_ARGS`: it would keep the last image of each shared id instead.
+Crops: one tar per split, `/gpfs/projects/etur166/boga222803/hammer-sgs/crops/<split>.tar` (`fg/`, `bg/`, and `masks/` when made with `--save_masks`), not folders: each set is ~18.5k small files, which GPFS handles badly. The crops stage writes the crops to `$TMPDIR`, starting from an empty folder so each run keeps the same image for each shared id (the first in the JSON), and replaces the tar; `STAGE=semantic` unpacks the tar into `$TMPDIR`. Don't pass `--overwrite` in `CROPS_ARGS`: it would keep the last image of each shared id instead.
 Make crops (and masks, `CROPS_ARGS="--save_masks"`) on MN5 only: reruns on its H100s give byte-identical crops, while a laptop GPU gave different masks for most images (see `HAMMER-sgs/RESULTS.md`).
 Results: `/gpfs/projects/etur166/boga222803/hammer-sgs/results/<jobid>/semantic_blip_<split>.csv`.
 Each job scores the CSV with `HAMMER-sgs/scripts/score_sgs.py` in the paper's Table 1 format and saves it as `scores_<split>.txt` in the same folder (also printed in the `.out` log). The upstream repo has no scoring code; the script follows the paper's one-class definitions (every sample is inconsistent, so Acc = fraction labelled Mismatch and F1 = 2·Acc/(1+Acc)). `--threshold` recomputes the labels at another τ from the CSV's `sts01` column.
