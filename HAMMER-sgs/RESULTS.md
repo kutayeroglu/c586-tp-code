@@ -73,3 +73,45 @@ In date order.
 - `degrade.sh` smoke tests (2026-11-30), `CAPTIONER=C0 IDS_TAG=smoke DEGS="blur3 noise3 warp3"` (20 + 20 random ids, `ids/{all,dgm4_pristine}_smoke.txt`, seed 1), on `acc_debug`, run from a scratch copy of the code (so the manifests say commit `unknown`):
   - Job 49536170, 4 min 17 s: 2 × 10 conditions, each crop set captioned once, FG-only and BG-only served from the caption caches. `eval_degradation.py` (9a) loads it: 400 rows, no errors.
   - Jobs 49536660 (node as02r1b12) and 49536796 (node as01r2b17), the same with `degraded_sha256.txt`: the degraded crops (120 per dataset, plus 40 warped masks) are byte-identical between the two nodes and to the same crops made on a laptop CPU (i5-12450HX) with the same image. Captions and scores are identical in all three jobs. Degradation is reproducible across machines.
+  - First look at captions (job 49536170, C0, strongest levels, 40 pairs only): no caption contains a quality word (blurry, noisy, distorted, …). Instead the degraded captions change content ("a silhouette of a man holding a cross" → "… holding a gun"; animals and objects appear) and mention the mask more ("shadow", "silhouetted"). If this holds in the pilot, BLIP-base's effect works through content changes and mask words rather than quality words (relevant to H1, H2).
+
+## Pilot: degradation grid on 200 + 200 pairs (2026-11-30)
+
+Jobs 49537183 (C0, 13 min), 49537808 (C2, 15.5 min), 49538280 (C2f, 15 min): `degrade.sh` with `IDS_TAG=pilot` (200 DGM4plus + 200 DGM4 pristine ids, seed 0, `ids/{all,dgm4_pristine}_pilot.txt`), all 28 conditions, commit 1aa0728, starting severities. Evaluated with `scripts/eval_degradation.py` (τ\* on a 20% clean calibration split, i.e. 80 pairs; metrics on the other 320; 1000 bootstrap resamples). The full tables (`metrics.md`), CSVs and plots per captioner are in `results/pilot_eval_2026-11-30.tar`.
+
+| Captioner | clean AUROC | clean mean s, pos / neg | % Mismatch at 0.55, pos / neg | τ\* | mean flip rate at τ\*, level 1 / 2 / 3 | largest \|ΔAUROC\| | BG captions with mask words, clean → blur3_both | words per caption |
+|---|---|---|---|---|---|---|---|---|
+| C0 (BLIP-base) | 0.567 | 0.265 / 0.319 | 94.0 / 86.5 | 0.434 | 0.143 / 0.184 / 0.236 | 0.055 | 0.29 → 0.69 | 9.4 |
+| C2 (BLIP2, person/place prompts) | 0.558 | 0.151 / 0.196 | 99.0 / 92.5 | 0.478 | 0.049 / 0.067 / 0.091 | 0.048 | 0.01 → 0.04 | 3.4 |
+| C2f (C2 + full sentences) | 0.609 | 0.206 / 0.280 | 98.0 / 90.5 | 0.387 | 0.118 / 0.151 / 0.200 | 0.060 | 0.24 → 0.48 | 8.0 |
+
+Flip rates at level 3 by target (FG only / BG only / both):
+
+| Captioner | blur | noise | warp |
+|---|---|---|---|
+| C0 | 0.225 / 0.234 / 0.319 | 0.216 / 0.247 / 0.275 | 0.134 / 0.222 / 0.250 |
+| C2 | 0.059 / 0.091 / 0.119 | 0.075 / 0.075 / 0.109 | 0.075 / 0.087 / 0.128 |
+| C2f | 0.122 / 0.237 / 0.253 | 0.131 / 0.228 / 0.241 | 0.131 / 0.216 / 0.237 |
+
+Findings (pilot scale; the full grids will confirm or not):
+- **On clean data, SGS separates the classes only slightly better than chance.** Clean AUROC is 0.56–0.61 for all three captioners (C0 0.567 [0.511, 0.622], C2 0.558 [0.503, 0.613], C2f 0.609 [0.551, 0.662]; bootstrap 95% CIs, 2000 resamples), and 86–93% of the pristine (consistent) pairs are also labelled Mismatch at τ = 0.55, so a flagged pair is inconsistent only ~52% of the time. Confirmed for C0 on the full sets (below). Negatives were needed to see this.
+- **Degradations change many decisions but not overall detection.** Flips grow with severity (C0: 14% at level 1, 24% at level 3) and are largest when both sides are degraded, but they go both ways, so AUROC and F1 change little (almost every CI includes 0). Degradation mostly reshuffles decisions near the threshold. BG warp is the clearest one-directional effect (C0 warp3_bg/both: Δs −0.03 to −0.05, CIs exclude 0).
+- **No quality-word leakage:** at most 1.3% of captions contain a quality word, for every captioner and condition. H1 and H2 as stated (quality words in captions) don't hold for these captioners. What changes instead is content (hallucinated objects) and mask words: with C0, BG captions mentioning a silhouette or shadow go from 29% to 69% under blur3_both.
+- **C2 looks robust, but mostly because its answers are short.** C2 cuts flips to about a third of C0's and nearly removes mask words. C2f, the same instruction with full-sentence answers, brings flips back to 12–20% and mask words to 24–48%. So most of C2's robustness comes from answer length (1–3 word answers leave little to change), not from the instruction itself. The C2 vs C2f comparison was added for this.
+- **Severities:** level 1 already flips 5–14% of decisions, and effects grow steadily to level 3, so the starting severities give a usable range; keeping them for the full grids is proposed.
+- Caveat: a flip rate also depends on how many scores lie near τ\*, which differs between captioners; AUROC and Δs are the threshold-free counterparts.
+
+## SGS on balanced data: clean C0 on the full sets (2026-11-30)
+
+Job 49539350: `STAGE=semantic SPLIT=dgm4_pristine SEMANTIC_ARGS="--caption_device cuda --batch_size 32"` on `acc_debug`, 2 min 47 s: C0 (the paper's setup) on all 4632 DGM4 pristine negatives, no degradation, no errors. Compared with the 4632 DGM4plus positives of job 49469599 (identical to C0 on GPU, see above).
+
+| | N | s mean±sd | median | % labelled Mismatch at τ = 0.55 |
+|---|---|---|---|---|
+| DGM4plus (inconsistent) | 4632 | 0.265±0.157 | 0.239 | 94.6 |
+| DGM4 pristine (consistent) | 4632 | 0.313±0.198 | 0.281 | 87.9 |
+
+- AUROC 0.563, 95% CI [0.551, 0.575] (bootstrap, 2000 resamples): slightly better than chance (0.5), far from a usable detector.
+- At the paper's τ = 0.55: true positive rate 0.946, false positive rate 0.879, precision 0.518 (base rate 0.5), balanced accuracy 0.533, F1 0.670.
+- Even the best threshold chosen on this same data (optimistic) reaches only balanced accuracy 0.562 (τ = 0.336) or F1 0.673 (τ = 0.618).
+- So the paper's 94.3% (one-class, DGM4plus only) mostly measures that a person crop and a background crop get dissimilar captions, which holds for consistent images too.
+- Caveats: the negatives are assumed consistent (unmanipulated news photos), and they're real photos while DGM4plus is synthetic (gpt-image-1), so part of the score difference may come from the domain.
