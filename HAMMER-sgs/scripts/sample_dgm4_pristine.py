@@ -7,11 +7,14 @@ found no person (center-square fallback) are never picked. If a person count has
 all of them are taken and the shortfall is reported (nothing is filled in from other counts).
 
 Writes <out_dir>/<out_dir name>.json and <out_dir>/images/ (copies), the layout sgs.sh expects for
-SPLIT=dgm4_pristine, plus <out_dir name>_report.txt next to the folder.
+SPLIT=dgm4_pristine, plus <out_dir name>_report.txt and <out_dir name>_ids.txt (one id per line)
+next to the folder. With --no_copy, the images aren't copied and the pool folder only needs its
+JSON; the images can then be taken straight from the pool tar with the ids list. This is how it
+runs on MN5 (plain python3, standard library only), without unpacking the whole pool.
 
 Usage:
     python scripts/sample_dgm4_pristine.py --pool_dir <dir>/dgm4_pool --pool_meta pool_meta.csv \
-        --target_meta dgm4plus_meta.csv --out_dir <dir>/dgm4_pristine [--seed 0]
+        --target_meta dgm4plus_meta.csv --out_dir <dir>/dgm4_pristine [--seed 0] [--no_copy]
 """
 import argparse
 import collections
@@ -60,6 +63,8 @@ def main():
     ap.add_argument("--out_dir", required=True)
     ap.add_argument("--n", type=int, default=None, help="Number to pick (default: same as DGM4plus)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--no_copy", action="store_true",
+                    help="Don't copy images; write the JSON, report and ids list only")
     args = ap.parse_args()
 
     pool_dir = Path(args.pool_dir)
@@ -92,22 +97,27 @@ def main():
         for s in sources:
             picked += rng.sample(cells[(k, s)], alloc[s])
 
-    out = Path(args.out_dir); (out / "images").mkdir(parents=True, exist_ok=True)
+    out = Path(args.out_dir); out.mkdir(parents=True, exist_ok=True)
     picked_set = set(picked)
     records = [r for r in pool if str(r["id"]) in picked_set]  # keep pool order
-    for r in records:
-        shutil.copy2(pool_dir / "images" / r["image"], out / "images" / r["image"])
-    json_path = out / f"{out.resolve().name}.json"
+    if not args.no_copy:
+        (out / "images").mkdir(exist_ok=True)
+        for r in records:
+            shutil.copy2(pool_dir / "images" / r["image"], out / "images" / r["image"])
+    name = out.resolve().name
+    json_path = out / f"{name}.json"
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(records, f)
+    (out.parent / f"{name}_ids.txt").write_text("".join(f"{r['id']}\n" for r in records), encoding="utf-8")
 
     lines = [f"pool: {len(pool)} images, {len(pool_meta)} with a YOLO person (no fallback)",
              f"target (DGM4plus n_persons): {dict(sorted(target.items()))}; n = {n}; seed = {args.seed}"] + lines + [
              f"picked {len(records)}; by source: {dict(collections.Counter(r['source'] for r in records))}",
-             f"wrote {json_path} and {len(records)} images"]
+             f"wrote {json_path}, {name}_ids.txt"
+             + ("" if args.no_copy else f" and {len(records)} images")]
     report = "\n".join(lines)
     print(report)
-    (out.parent / f"{out.resolve().name}_report.txt").write_text(report + "\n", encoding="utf-8")
+    (out.parent / f"{name}_report.txt").write_text(report + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
