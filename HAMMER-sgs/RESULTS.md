@@ -49,6 +49,9 @@ To match the paper, `SPLIT=all` merges the three splits into one JSON and one cr
 
 ## Other runs
 
+In date order.
+
+- Job 49468337 (2026-11-27): debug run with `SPLIT=val` and `SEMANTIC_ARGS="--max_images 50"`, on `acc_debug`, 1 min 22 s. Crops: `OK:737 Skipped:13`. All 50 rows were labelled Mismatch, which is expected since every sample is inconsistent.
 - Job 49494928 (2026-11-28): crops with masks, `STAGE=crops SPLIT=all CROPS_ARGS="--save_masks"`, on `acc_debug`, 1 min 52 s. It reported `OK:4632 Skipped:368`, wrote 4632 mask pairs to `crops/all/masks/`, and needed no center-square fallback.
   - All 9264 crops are byte-identical to job 49469599's (checked against `results/49469599/crops_sha256.txt`). YOLO is reproducible on MN5's H100s, so job 49469599 remains the clean BLIP-base baseline for these crops.
   - The same crops made on a laptop GPU (RTX 4060) differed in 6044 of 9264 files, so crops should always be made on MN5.
@@ -60,5 +63,3 @@ To match the paper, `SPLIT=all` merges the three splits into one JSON and one cr
 - DGM4 pristine negatives (2026-11-30): `scripts/sample_dgm4_pristine.py --no_copy` on MN5 (seed 0) picked 4632 images matching DGM4plus's person counts exactly (1033 / 1588 / 2011), by source: Guardian 2512, BBC 866, USA Today 685, Washington Post 569. The chosen images were streamed from `dgm4_pool.tar` into `datasets/dgm4_pristine.tar` (192 MB, sha256 181a5d52…18f9) without unpacking. Report and ids list: `results/dgm4_pristine_sampling/`.
 - Job 49530073 (2026-11-30): crops with masks on the negatives, `SPLIT=dgm4_pristine STAGE=crops CROPS_ARGS="--save_masks"`, on `acc_debug`, 1 min 51 s. `OK:4632`, no fallback, and the person counts reproduce the sample exactly (1033 / 1588 / 2011).
   - The foreground covers 1–97% of the image (median 47%), against 7–77% (median 42%) for DGM4plus: same person mix, but a somewhat wider and larger spread of foreground size. Worth checking whether scores depend on `fg_area_frac`.
-
-- Job 49468337 (2026-11-27): debug run with `SPLIT=val` and `SEMANTIC_ARGS="--max_images 50"`, on `acc_debug`, 1 min 22 s. Crops: `OK:737 Skipped:13`. All 50 rows were labelled Mismatch, which is expected since every sample is inconsistent.
