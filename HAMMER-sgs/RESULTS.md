@@ -94,7 +94,7 @@ Flip rates at level 3 by target (FG only / BG only / both):
 | C2f | 0.122 / 0.237 / 0.253 | 0.131 / 0.228 / 0.241 | 0.131 / 0.216 / 0.237 |
 
 Findings (pilot scale; the full grids will confirm or not):
-- **On clean data, SGS separates the classes only slightly better than chance.** Clean AUROC is 0.56–0.61 for all three captioners (C0 0.567 [0.511, 0.622], C2 0.558 [0.503, 0.613], C2f 0.609 [0.551, 0.662]; bootstrap 95% CIs, 2000 resamples), and 86–93% of the pristine (consistent) pairs are also labelled Mismatch at τ = 0.55, so a flagged pair is inconsistent only ~52% of the time. Confirmed for C0 on the full sets (below). Negatives were needed to see this.
+- **On clean data, SGS separates the classes only slightly better than chance.** Clean AUROC is 0.56–0.61 for all three captioners (C0 0.567 [0.511, 0.622], C2 0.558 [0.503, 0.613], C2f 0.609 [0.551, 0.662]; bootstrap 95% CIs, 2000 resamples; `scripts/balanced_eval.py --pos <jobid>/all/clean.csv --neg <jobid>/dgm4_pristine/clean.csv`), and 86–93% of the pristine (consistent) pairs are also labelled Mismatch at τ = 0.55, so a flagged pair is inconsistent only ~52% of the time. Confirmed for C0 on the full sets (below). Negatives were needed to see this.
 - **Degradations change many decisions but not overall detection.** Flips grow with severity (C0: 14% at level 1, 24% at level 3) and are largest when both sides are degraded, but they go both ways, so AUROC and F1 change little (almost every CI includes 0). Degradation mostly reshuffles decisions near the threshold. BG warp is the clearest one-directional effect (C0 warp3_bg/both: Δs −0.03 to −0.05, CIs exclude 0).
 - **No quality-word leakage:** at most 1.3% of captions contain a quality word, for every captioner and condition. H1 and H2 as stated (quality words in captions) don't hold for these captioners. What changes instead is content (hallucinated objects) and mask words: with C0, BG captions mentioning a silhouette or shadow go from 29% to 69% under blur3_both.
 - **C2 looks robust, but mostly because its answers are short.** C2 cuts flips to about a third of C0's and nearly removes mask words. C2f, the same instruction with full-sentence answers, brings flips back to 12–20% and mask words to 24–48%. So most of C2's robustness comes from answer length (1–3 word answers leave little to change), not from the instruction itself. The C2 vs C2f comparison was added for this.
@@ -103,7 +103,7 @@ Findings (pilot scale; the full grids will confirm or not):
 
 ## SGS on balanced data: clean C0 on the full sets (2026-11-30)
 
-Job 49539350: `STAGE=semantic SPLIT=dgm4_pristine SEMANTIC_ARGS="--caption_device cuda --batch_size 32"` on `acc_debug`, 2 min 47 s: C0 (the paper's setup) on all 4632 DGM4 pristine negatives, no degradation, no errors. Compared with the 4632 DGM4plus positives of job 49469599 (identical to C0 on GPU, see above).
+Job 49539350: `STAGE=semantic SPLIT=dgm4_pristine SEMANTIC_ARGS="--caption_device cuda --batch_size 32"` on `acc_debug`, 2 min 47 s: C0 (the paper's setup) on all 4632 DGM4 pristine negatives, no degradation, no errors. Compared with the 4632 DGM4plus positives of job 49469599 (identical to C0 on GPU, see above). Numbers from `scripts/balanced_eval.py --pos results/49469599/semantic_blip_all.csv --neg results/49539350/semantic_blip_dgm4_pristine.csv`.
 
 | | N | s mean±sd | median | % labelled Mismatch at τ = 0.55 |
 |---|---|---|---|---|
@@ -112,6 +112,36 @@ Job 49539350: `STAGE=semantic SPLIT=dgm4_pristine SEMANTIC_ARGS="--caption_devic
 
 - AUROC 0.563, 95% CI [0.551, 0.575] (bootstrap, 2000 resamples): slightly better than chance (0.5), far from a usable detector.
 - At the paper's τ = 0.55: true positive rate 0.946, false positive rate 0.879, precision 0.518 (base rate 0.5), balanced accuracy 0.533, F1 0.670.
-- Even the best threshold chosen on this same data (optimistic) reaches only balanced accuracy 0.562 (τ = 0.336) or F1 0.673 (τ = 0.618).
+- Even the best threshold chosen on this same data (optimistic) reaches only balanced accuracy 0.562 (τ = 0.336) or F1 0.673 (τ = 0.623).
 - So the paper's 94.3% (one-class, DGM4plus only) mostly measures that a person crop and a background crop get dissimilar captions, which holds for consistent images too.
 - Caveats: the negatives are assumed consistent (unmanipulated news photos), and they're real photos while DGM4plus is synthetic (gpt-image-1), so part of the score difference may come from the domain.
+
+### Swap test: SGS on deliberately mismatched pairs from the same domain (2026-11-30)
+
+DGM4plus (synthetic, gpt-image-1) and DGM4 pristine (real news photos) differ in domain as well as in consistency. To test SGS without that difference, the FG caption of each pristine image is paired with the BG caption of a different, random pristine image (a random permutation with no fixed points), giving clearly inconsistent pairs from the same domain, and the swapped pairs are scored against the real ones with the same MiniLM similarity. No new captions are needed. Script: `scripts/swap_test.py <clean CSV of the negatives> --n_shuffles N` (shuffle k uses seed k).
+
+Each shuffle is one random re-pairing; its AUROC puts the swapped pairs (label inconsistent) and the real pairs (label consistent) in one pool and measures how well s separates them (0.5 = not at all, 1 = perfectly). The real pairs are the same in every shuffle; only the swapped ones change.
+
+| Captions | pairs per group (swapped / real) | shuffles | AUROC per shuffle | mean s, swapped / real |
+|---|---|---|---|---|
+| C0, full set (`results/49539350/semantic_blip_dgm4_pristine.csv`) | 4632 / 4632 | 3 | 0.636, 0.630, 0.631 | 0.222–0.226 / 0.313 |
+| C0, pilot negatives (`results/49537183/dgm4_pristine/clean.csv`) | 200 / 200 | 20 | mean 0.622 (range 0.589–0.657) | |
+| C2, pilot negatives (`results/49537808/dgm4_pristine/clean.csv`) | 200 / 200 | 20 | mean 0.546 (range 0.516–0.581) | |
+| C2f, pilot negatives (`results/49538280/dgm4_pristine/clean.csv`) | 200 / 200 | 20 | mean 0.610 (range 0.573–0.640) | |
+
+Even a person paired with an unrelated photo's background is separated from the real pairing only at AUROC ≈ 0.6; at τ = 0.55 the real pairs are labelled Mismatch 87.9% of the time and the swapped ones 97.9–98.1% (C0, full set). C2's short answers make it worse. This is the cleanest evidence that the weakness is in the method: captions of a person crop and of a background crop describe different things, so their text similarity is low whether or not the scene is consistent.
+
+### Asking BLIP2 about the full image instead (2026-11-30)
+
+Job 49540488 (`slurm_scripts/mn5/vqa.sh`, `IDS_TAG=pilot`, 1 min 33 s, run from a scratch copy, so commit `unknown`): `scripts/vqa_consistency.py` asks BLIP2-FlanT5-XL a yes/no question about each full pilot image (200 + 200) and scores p_yes = P(yes) / (P(yes) + P(no)) of the first answer token (checked locally: the generated answer agrees with it). AUROC on the same 320 evaluation pairs as the pilot (low p_yes = inconsistent; below 0.5 = the wrong way round), from `scripts/eval_vqa.py results/49540488 --compare <pilot eval_C0, eval_C2, eval_C2f>`:
+
+| Detector | AUROC [95% CI] | answers "no": DGM4plus / pristine |
+|---|---|---|
+| Q0 "Does the person in this image belong in this setting?" | 0.385 [0.325, 0.450] | 1% / 13% |
+| Q1 "Is the background of this image consistent with the people in it?" | 0.217 [0.170, 0.268] | 97% / 99% |
+| Q2 "Do the people in this image fit the place they are in?" | 0.528 [0.466, 0.593] | 0% / 7% |
+| SGS C0 / C2 / C2f (clean, same pairs) | 0.537 / 0.547 / 0.586 | |
+
+- BLIP2 mostly answers the same way regardless of the image ("yes" for Q0 and Q2, "no" for Q1): answer bias rather than a judgement.
+- Where there is a signal, it points the wrong way: the inconsistent DGM4plus images get *more* "yes, it fits" than the real, consistent photos. The likely cause is domain: the synthetic images look clean and well composed, the real ones don't. So with DGM4plus vs DGM4 pristine, a detector can partly succeed or fail on synthetic vs real rather than on consistency; the swap test above avoids this.
+- Not pursued further for the progress report (see PLAN.md, "Scope after the pilot").

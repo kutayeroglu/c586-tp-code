@@ -1,6 +1,6 @@
 # Experiment plan: robustness of SGS to image degradations
 
-Status: prerequisites in progress (see "Progress" at the end). Results go to `RESULTS.md` as they come in.
+Status: pilot done, scope changed (see "Scope after the pilot"). Results go to `RESULTS.md` as they come in.
 
 ## Research question
 
@@ -198,6 +198,20 @@ The project is reported twice for the course:
 - **Final severities:** after the pilot.
 - **Image-level setting:** whether to include it, and at which severities.
 - **Negative-set construction:** see the proposal under "Negatives: DGM4 pristine subset".
+
+## Scope after the pilot (decided 2026-11-30)
+
+The pilot and the follow-up checks (`RESULTS.md`: pilot, full-scale clean C0, swap test, BLIP2 question) changed the picture:
+- SGS separates consistent from inconsistent images only slightly better than chance (clean AUROC 0.563 on the full sets; about 0.6 even for randomly swapped pairs from the same domain). Its one-class evaluation hides this.
+- Asking BLIP2 directly about the full image doesn't help and mostly reflects synthetic vs real.
+- Degradations make SGS's decisions unstable (14–24% flips for C0) without changing its accuracy, and no captioner leaks quality words.
+
+**Progress report:** write up what we have, in this order:
+1. The evaluation finding: balanced data, the swap test, and the trivial always-Mismatch baseline (Acc 1.0 / F1 1.0 on the paper's one-class set).
+2. The degradation pilot, read as decision stability: flips by degradation, severity and target; C0 vs C2 vs C2f (C2's stability comes from short answers); leakage (none) and mask words.
+3. The BLIP2 question as a negative result, with the domain confound.
+
+**Final report (to decide later):** a same-domain inconsistent test set (a person from one photo on another photo's background, with the original people removed), and/or a stronger vision-language model. Whether the full degradation grids are still run, and for which captioners (C0, C2, C2f proposed; C1 and C2b add less now), is decided with that.
 
 ## Progress
 
