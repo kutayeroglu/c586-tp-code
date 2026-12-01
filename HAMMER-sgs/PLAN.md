@@ -213,6 +213,34 @@ The pilot and the follow-up checks (`RESULTS.md`: pilot, full-scale clean C0, sw
 
 **Final report (to decide later):** a same-domain inconsistent test set (a person from one photo on another photo's background, with the original people removed), and/or a stronger vision-language model. Whether the full degradation grids are still run, and for which captioners (C0, C2, C2f proposed; C1 and C2b add less now), is decided with that.
 
+## Language improvement: judging the captions instead of comparing them (decided 2026-11-30)
+
+The course asks for an improvement related to language, so the captions and instructions stay, and the step that fails is replaced: SGS's cosine similarity between the FG and BG captions measures shared topic, not whether the person fits the place.
+
+**Step 1, zero-shot judge (done):** FlanT5-XL reads both captions in one yes/no question; score p_yes (`scripts/llm_judge.py`, `scripts/eval_judge.py`, `slurm_scripts/mn5/judge.sh`). It beats the cosine mainly with instruction captions (C2, C2f: up to 0.678 vs 0.547 AUROC), but stays far from a good detector (`RESULTS.md`, "A language judge instead of the cosine").
+
+**Step 2, a trained cross-encoder (planned):** a small language model reads "person: {fg} [SEP] place: {bg}" and outputs how likely the two belong together, trained for exactly this on real photos.
+- **Training data:** the DGM4 pristine candidate pool (60,931 real news photos), minus the 4632 test negatives (by id, so no test image is trained on) and minus the 1321 images where YOLO found no person: about 55k images.
+  - "Fits" examples: each photo's own FG and BG captions.
+  - "Doesn't fit" examples: swapped pairs, the FG caption of one photo with the BG caption of another (fresh random swaps each epoch, 1:1). Swaps keep the caption distributions identical between the two classes, so caption length or style can't be a shortcut.
+  - Split by image: 90% train, 10% validation (for choosing the checkpoint); swaps only within a split.
+- **Captions for the pool:** the pool crops were deleted (only their `meta.csv` was kept), so one job remakes them in `$TMPDIR` and captions them; only the caption CSV is stored (no crop tar for the pool, so no new GPFS files). C2f first (the best captions for the zero-shot judge), then C2 and C0 for comparison. From measured speeds: YOLO ~17 min for the pool, captions ~30 min per captioner (55k × 2 at ~65/s).
+- **Model:** a cross-encoder started from `all-MiniLM-L6-v2` (already in the HF cache: SGS's own similarity model, so the comparison isolates "trained to judge fit" vs "cosine of separate embeddings") with a 1-output classification head; BCE loss, AdamW, lr 2e-5, a few epochs, batch 64, fixed seeds. Minutes on one GPU. Fine-tuning FlanT5 is a possible later variant, not the first step.
+- **Evaluation (no tuning on test data), on held-out data only:**
+  - DGM4plus vs the DGM4 pristine test negatives (full sets, and the pilot's 320 evaluation pairs for comparison with the zero-shot judge);
+  - the swap test on the 4632 test negatives (seeds 0–2, as `swap_test.py`);
+  - side by side with the cosine and the zero-shot judge, per captioner.
+- **Then the degradation question again:** the pilot already has captions for all 28 conditions (C0, C2, C2f), so the trained judge can score them without new captioning; compare its decision stability (flips, ΔAUROC) with the cosine's.
+- **Risks to check:**
+  - Domain: trained only on real photos; DGM4plus is synthetic, so its captions may differ in style. The swap test on held-out real photos is unaffected.
+  - Random swaps may be too easy (unrelated scenes), so the model may learn only coarse topic mismatch. If so, add harder swaps (e.g. the BG from a photo of the same news source, or with a similar caption).
+  - Near-duplicates: DGM4 may contain near-identical photos under different paths; dedup was by image path only.
+
+Code for step 2:
+- `slurm_scripts/mn5/sgs.sh`: an option to skip saving the crops tar (`CROPS_SAVE=0`), so `SPLIT=dgm4_pool STAGE=all` with C2f's prompts writes only the caption CSV.
+- `scripts/train_cross_encoder.py`: pool captions → split, swaps, training, checkpoint (one folder in `results/<jobid>/`), training log; and a scoring mode that writes the same CSV format as `llm_judge.py` (real and swapped pairs), so `eval_judge.py` evaluates it unchanged.
+- `slurm_scripts/mn5/train.sh`: training and scoring of the test sets in one job.
+
 ## Progress
 
 | # | Item | Status |
@@ -234,3 +262,7 @@ The pilot and the follow-up checks (`RESULTS.md`: pilot, full-scale clean C0, sw
 | 10 | `slurm_scripts/mn5/degrade.sh` (one captioner, both datasets, all conditions; `DEGS` and `IDS_TAG` select sets and ids) | done: smoke tests on MN5 (jobs 49536170, 49536660, 49536796); degraded crops reproducible across nodes and a laptop, checksums in `<dataset>/degraded_sha256.txt` |
 | 11 | Pilot: 200 positives + 200 negatives (`--ids_file`), all conditions, C0, C2 and C2f | done (jobs 49537183, 49537808, 49538280; see `RESULTS.md`, "Pilot"). Captions not echoed, no quality-word leakage, severities give a usable range (keeping them is proposed) |
 | 12 | Full grids (C0, C1, C2, C2f, C2b), full-image setting, write-up in `RESULTS.md` | not started |
+| 13 | Language judge, step 1: zero-shot FlanT5 judge on the captions (`llm_judge.py`, `eval_judge.py`, `judge.sh`) | done (job 49541664; see `RESULTS.md`) |
+| 14 | Step 2: pool captions (`sgs.sh` with `CROPS_SAVE=0`, C2f first) | not started |
+| 15 | Step 2: `train_cross_encoder.py` + `train.sh` (train on real vs swapped pool captions, score the test sets) | not started |
+| 16 | Step 2: evaluation vs cosine and zero-shot judge; then decision stability on the pilot's degraded captions | not started |
