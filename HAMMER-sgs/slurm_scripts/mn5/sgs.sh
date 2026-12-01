@@ -31,6 +31,8 @@
 # Crops:   /gpfs/projects/etur166/boga222803/hammer-sgs/crops/<split>.tar (fg/, bg/, and masks/ with --save_masks)
 #          One tar per split instead of ~18.5k small files on GPFS. The crops stage writes the crops to
 #          $TMPDIR and replaces the tar; STAGE=semantic unpacks the tar into $TMPDIR.
+#          CROPS_SAVE=0 (with STAGE=all) skips the tar: the crops live only in $TMPDIR for this job, e.g. for
+#          captioning the DGM4 pool, where only the caption CSV is needed.
 # Results: /gpfs/projects/etur166/boga222803/hammer-sgs/results/<jobid>/
 #          semantic_blip_<split>.csv and scores_<split>.txt (scripts/score_sgs.py, also printed in the log)
 # Logs:    /gpfs/scratch/etur166/boga222803/hammer-sgs/logs/<jobid>_hammer-sgs.{out,err}
@@ -54,6 +56,9 @@ if [ -z "$SRC_DIR" ] || [ ! -f "$SRC_DIR/scripts/make_fg_bg_crops_yolo.py" ]; th
 fi
 
 STAGE="${STAGE:-all}"   # crops | semantic | all
+if [ "${CROPS_SAVE:-1}" = "0" ] && [ "$STAGE" != "all" ]; then
+    echo "ERROR: CROPS_SAVE=0 needs STAGE=all (the crops would be lost before any stage used them)" >&2; exit 1
+fi
 SPLIT="${SPLIT:-val}"   # train | val | test | all | dgm4_pool | dgm4_pristine
 
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
@@ -157,13 +162,17 @@ if [ "$STAGE" = "crops" ] || [ "$STAGE" = "all" ]; then
     append_args CROPS_CMD "${CROPS_ARGS:-}"
     run python scripts/make_fg_bg_crops_yolo.py "${CROPS_CMD[@]}"
 
-    # Keep the crops as one tar (written next to it, then renamed, so a failed job leaves the old tar intact)
-    PARTS=(fg bg)
-    if [ -d "$CROPS_DIR/masks" ]; then PARTS+=(masks); fi
-    mkdir -p "$(dirname "$CROPS_TAR")"
-    tar --sort=name -cf "$CROPS_TAR.tmp" -C "$CROPS_DIR" "${PARTS[@]}"
-    mv "$CROPS_TAR.tmp" "$CROPS_TAR"
-    echo "Crops saved to $CROPS_TAR ($(tar -tf "$CROPS_TAR" | grep -vc '/$') files)"
+    if [ "${CROPS_SAVE:-1}" = "0" ]; then
+        echo "CROPS_SAVE=0: crops kept in $CROPS_DIR for this job only, no tar written"
+    else
+        # Keep the crops as one tar (written next to it, then renamed, so a failed job leaves the old tar intact)
+        PARTS=(fg bg)
+        if [ -d "$CROPS_DIR/masks" ]; then PARTS+=(masks); fi
+        mkdir -p "$(dirname "$CROPS_TAR")"
+        tar --sort=name -cf "$CROPS_TAR.tmp" -C "$CROPS_DIR" "${PARTS[@]}"
+        mv "$CROPS_TAR.tmp" "$CROPS_TAR"
+        echo "Crops saved to $CROPS_TAR ($(tar -tf "$CROPS_TAR" | grep -vc '/$') files)"
+    fi
 fi
 
 if [ "$STAGE" = "semantic" ] || [ "$STAGE" = "all" ]; then

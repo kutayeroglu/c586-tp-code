@@ -174,3 +174,28 @@ Job 49541664 (`slurm_scripts/mn5/judge.sh`, 3 min 54 s, run from a scratch copy,
 - It is still far from a good detector (best ≈ 0.68).
 - The wording matters: P0 is at or below chance on DGM4plus vs pristine (full C0: 0.488), P2 in between (all numbers in the tables).
 - Next: a cross-encoder trained on real vs swapped caption pairs (PLAN.md, "Step 2").
+
+### Step 2: a cross-encoder trained on real vs swapped captions (2026-12-01)
+
+`scripts/train_cross_encoder.py` (PLAN.md, "Step 2"): all-MiniLM-L6-v2 with a 1-output head reads "person: {fg} [SEP] place: {bg}" and is trained with BCE on real pairs vs swapped pairs (new random swaps each epoch, 1:1) of the DGM4 pristine pool. The test negatives (4632) and YOLO fallback images (1321) are excluded, leaving 49,480 training and 5,498 validation images. All captions are C2f.
+- Pool captions: job 49564166 (`sgs.sh` `SPLIT=dgm4_pool STAGE=all CROPS_SAVE=0`, 45 min, 60,931 OK; crops only in `$TMPDIR`).
+- DGM4plus C2f captions on the full set: job 49566407 (`STAGE=semantic SPLIT=all`, 4 min).
+- Training, scoring and evaluation: job 49566484 (`slurm_scripts/mn5/train.sh`, 2 min 36 s, run from a scratch copy, so commit `unknown`). Validation AUROC 0.507 before training, then 0.817 / 0.833 / 0.837 after epochs 0–2; epoch 2 is kept. Tables in `results/49566484/eval_{full,pilot}.md`; there the cross-encoder row is still labelled "FlanT5 p_yes / P0" (the `--name` option was added afterwards).
+
+AUROC (0.5 = chance), C2f captions:
+
+| Test | SGS cosine | FlanT5 judge, P1 (zero-shot) | Cross-encoder |
+|---|---|---|---|
+| Swap test, 4632 held-out pristine test images (3 shuffles) | – | – | 0.834–0.835 |
+| DGM4plus vs pristine, full sets (4632 + 4632) | 0.582 [0.570, 0.592] | – | 0.604 [0.592, 0.615] |
+| Swap test, pilot (3 shuffles) | 0.610 | 0.644–0.677 | 0.767–0.797 |
+| DGM4plus vs pristine, pilot's 320 evaluation pairs | 0.586 [0.524, 0.649] | 0.655 [0.594, 0.713] | 0.611 [0.548, 0.671] |
+
+- **On real photos the trained judge works.** It tells a photo's own FG/BG captions from swapped ones at 0.83, against 0.61–0.63 for the cosine (C0 full: 0.63, `swap_test.py`). Whether a person fits a place can be learned from captions.
+- **On DGM4plus it barely helps** (0.604 vs 0.582). Mean p on the full sets: DGM4plus 0.61, pristine real 0.69, pristine swapped 0.32, so DGM4plus pairs look almost as "fitting" as real ones. On the pilot it is below the zero-shot judge.
+- **Why:** the DGM4plus pairs scored as most plausible (p ≈ 0.98) have BG captions that describe the blacked-out person.
+  - 100580 (`train/images/0bc82c6d39.jpg`): FG "a chef in a white chef hat", BG "a restaurant with a chef in a hat". The image shows a chef **outdoors** by a fence and a garden, so the intended inconsistency is lost in the BG caption.
+  - 1001042 (`train/images/84196b0f08.jpg`): "two men in firefighter hats" / "a city street with two firefighters in silhouette". The image looks plausible even by eye.
+  - The BG captioner sees the person's silhouette and invents a place that fits it, so the caption pair is consistent even when the image is not. Some DGM4plus inconsistencies are also subtle at the level captions can express.
+- Next: a BG instruction that excludes people (PLAN.md, item 17).
+

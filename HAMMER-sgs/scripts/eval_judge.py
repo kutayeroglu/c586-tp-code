@@ -1,4 +1,4 @@
-"""Evaluate llm_judge.py results against SGS's cosine on the same pairs (see RESULTS.md).
+"""Evaluate llm_judge.py (or train_cross_encoder.py score) results against SGS's cosine on the same pairs (see RESULTS.md).
 
 Takes the judge CSVs of a positive set (inconsistent, e.g. DGM4plus) and a negative set (consistent,
 e.g. DGM4 pristine; with swapped versions if llm_judge.py was run with --swap_shuffles). Per prompt:
@@ -22,7 +22,7 @@ from eval_degradation import calib_split
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Evaluate the FlanT5 judge vs SGS's cosine")
+    ap = argparse.ArgumentParser(description="Evaluate a caption judge (llm_judge.py or train_cross_encoder.py) vs SGS's cosine")
     ap.add_argument("--pos", required=True)
     ap.add_argument("--neg", required=True)
     ap.add_argument("--calib", action="store_true", help="Also report calibration / evaluation AUROC")
@@ -30,6 +30,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--n_boot", type=int, default=2000)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--name", default="FlanT5 p_yes", help="Row label of the judge (e.g. 'cross-encoder p')")
+    ap.add_argument("--prompt_label", default="P{pid}", help="Prompt column; '{pid}' is the prompt id")
     args = ap.parse_args()
 
     pos = pd.read_csv(args.pos, dtype={"id": str, "bg_id": str}); pos["dataset"] = "all"
@@ -70,7 +72,7 @@ def main():
         for s in swaps:
             ss = neg[(neg.set == s) & (neg.prompt_id == pid)]
             sw.append(f"{auroc(ss.p_yes.to_numpy(), sn.p_yes.to_numpy()):.3f}")
-        L.append(row("FlanT5 p_yes", f"P{pid}", sp, sn, "p_yes", sw))
+        L.append(row(args.name, args.prompt_label.format(pid=pid), sp, sn, "p_yes", sw))
     text = "\n".join(L)
     print(text)
     if args.out:

@@ -219,7 +219,7 @@ The course asks for an improvement related to language, so the captions and inst
 
 **Step 1, zero-shot judge (done):** FlanT5-XL reads both captions in one yes/no question; score p_yes (`scripts/llm_judge.py`, `scripts/eval_judge.py`, `slurm_scripts/mn5/judge.sh`). It beats the cosine mainly with instruction captions (C2, C2f: up to 0.678 vs 0.547 AUROC), but stays far from a good detector (`RESULTS.md`, "A language judge instead of the cosine").
 
-**Step 2, a trained cross-encoder (planned):** a small language model reads "person: {fg} [SEP] place: {bg}" and outputs how likely the two belong together, trained for exactly this on real photos.
+**Step 2, a trained cross-encoder (done, see `RESULTS.md`):** a small language model reads "person: {fg} [SEP] place: {bg}" and outputs how likely the two belong together, trained for exactly this on real photos.
 - **Training data:** the DGM4 pristine candidate pool (60,931 real news photos), minus the 4632 test negatives (by id, so no test image is trained on) and minus the 1321 images where YOLO found no person: about 55k images.
   - "Fits" examples: each photo's own FG and BG captions.
   - "Doesn't fit" examples: swapped pairs, the FG caption of one photo with the BG caption of another (fresh random swaps each epoch, 1:1). Swaps keep the caption distributions identical between the two classes, so caption length or style can't be a shortcut.
@@ -263,6 +263,7 @@ Code for step 2:
 | 11 | Pilot: 200 positives + 200 negatives (`--ids_file`), all conditions, C0, C2 and C2f | done (jobs 49537183, 49537808, 49538280; see `RESULTS.md`, "Pilot"). Captions not echoed, no quality-word leakage, severities give a usable range (keeping them is proposed) |
 | 12 | Full grids (C0, C1, C2, C2f, C2b), full-image setting, write-up in `RESULTS.md` | not started |
 | 13 | Language judge, step 1: zero-shot FlanT5 judge on the captions (`llm_judge.py`, `eval_judge.py`, `judge.sh`) | done (job 49541664; see `RESULTS.md`) |
-| 14 | Step 2: pool captions (`sgs.sh` with `CROPS_SAVE=0`, C2f first) | not started |
-| 15 | Step 2: `train_cross_encoder.py` + `train.sh` (train on real vs swapped pool captions, score the test sets) | not started |
-| 16 | Step 2: evaluation vs cosine and zero-shot judge; then decision stability on the pilot's degraded captions | not started |
+| 14 | Step 2: pool captions (`sgs.sh` with `CROPS_SAVE=0`, C2f first) | done for C2f (job 49564166) |
+| 15 | Step 2: `train_cross_encoder.py` + `train.sh` (train on real vs swapped pool captions, score the test sets) | done (job 49566484) |
+| 16 | Step 2: evaluation vs cosine and zero-shot judge; then decision stability on the pilot's degraded captions | evaluation done (swap 0.835, DGM4plus vs pristine 0.604; see `RESULTS.md`); decision stability not started |
+| 17 | BG captions leak the masked person ("a restaurant with a chef in a hat"): measure the leak, test a BG instruction that excludes people on the pilot (zero-shot judge), and if it helps re-caption the pool and retrain | in progress |
