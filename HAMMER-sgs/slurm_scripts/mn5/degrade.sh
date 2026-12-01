@@ -13,9 +13,10 @@
 # Submit it by running it (not with sbatch) from anywhere on a login node:
 #   CAPTIONER=C0 bash <path to>/HAMMER-sgs/slurm_scripts/mn5/degrade.sh [extra sbatch options]
 # Settings (environment variables):
-#   CAPTIONER  C0 | C1 | C2 | C2f | C2b (required; presets below, as in PLAN.md)
+#   CAPTIONER  C0 | C1 | C2 | C2f | C2b | C2fp | C2fs (required; presets below, as in PLAN.md)
 #   DATASETS   crop sets to run, default "all dgm4_pristine" (DGM4plus positives, DGM4 pristine negatives)
-#   DEGS       degradation x level sets, default all 9: "blur1 blur2 blur3 noise1 noise2 noise3 warp1 warp2 warp3"
+#   DEGS       degradation x level sets, default all 9: "blur1 blur2 blur3 noise1 noise2 noise3 warp1 warp2 warp3";
+#              "none" = clean crops only
 #   IDS_TAG    optional: only the ids in hammer-sgs/ids/<dataset>_<IDS_TAG>.txt (e.g. the pilot sample)
 # For each dataset, the job:
 #   1. unpacks crops/<dataset>.tar (clean crops + masks) into $TMPDIR;
@@ -53,6 +54,7 @@ fi
 
 DATASETS="${DATASETS:-all dgm4_pristine}"
 DEGS="${DEGS:-blur1 blur2 blur3 noise1 noise2 noise3 warp1 warp2 warp3}"
+if [ "$DEGS" = none ]; then DEGS=""; fi
 IDS_TAG="${IDS_TAG:-}"
 
 # -- Captioner presets (PLAN.md, "Captioners"); BLIP-base on GPU batch 32 = CPU results (RESULTS.md) --
@@ -71,7 +73,14 @@ case "${CAPTIONER:-}" in
     C2b) CAP_ARGS=(--caption_model "$BLIP2" --caption_dtype fp16)
          FG_PROMPT="Question: Describe what is in this image. $NOQ Answer:"
          BG_PROMPT="$FG_PROMPT" ;;
-    *) echo "ERROR: set CAPTIONER to C0, C1, C2, C2f or C2b" >&2; exit 1 ;;
+    # C2f with a BG instruction that keeps the masked person out of the BG caption (PLAN.md, item 17)
+    C2fp) CAP_ARGS=(--caption_model "$BLIP2" --caption_dtype fp16 --min_new_tokens 8)
+         FG_PROMPT="Question: Describe the person or people in this image in one full sentence. $NOQ Answer:"
+         BG_PROMPT="Question: Describe the place in this image in one full sentence. Do not mention any people, figures or silhouettes. $NOQ Answer:" ;;
+    C2fs) CAP_ARGS=(--caption_model "$BLIP2" --caption_dtype fp16 --min_new_tokens 8)
+         FG_PROMPT="Question: Describe the person or people in this image in one full sentence. $NOQ Answer:"
+         BG_PROMPT="Question: What kind of place is this, judging only from the surroundings? Answer in one full sentence. $NOQ Answer:" ;;
+    *) echo "ERROR: set CAPTIONER to C0, C1, C2, C2f, C2b, C2fp or C2fs" >&2; exit 1 ;;
 esac
 CAP_ARGS+=(--caption_device cuda --batch_size 32 --max_new_tokens 16 --threshold 0.55)
 if [ -n "$FG_PROMPT" ]; then CAP_ARGS+=(--fg_prompt "$FG_PROMPT" --bg_prompt "$BG_PROMPT"); fi
@@ -135,7 +144,7 @@ for ds in $DATASETS; do
         pids+=($!)
     done
     for p in "${pids[@]}"; do wait "$p" || { echo "ERROR: degrade_crops.py failed, see results/$ds/degrade_*.log" >&2; exit 1; }; done
-    cat results/"$ds"/degrade_*.log
+    if [ -n "$DEGS" ]; then cat results/"$ds"/degrade_*.log; fi
     # One sha256 per degraded crop (and warped mask), so a rerun can be checked byte for byte
     # (condition.json is left out: it holds this job's $TMPDIR path)
     (cd "$DEG_BASE" && find . -name '*.png' -type f | sort | xargs -r sha256sum) > "results/$ds/degraded_sha256.txt"

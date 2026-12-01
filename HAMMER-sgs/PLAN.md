@@ -266,4 +266,4 @@ Code for step 2:
 | 14 | Step 2: pool captions (`sgs.sh` with `CROPS_SAVE=0`, C2f first) | done for C2f (job 49564166) |
 | 15 | Step 2: `train_cross_encoder.py` + `train.sh` (train on real vs swapped pool captions, score the test sets) | done (job 49566484) |
 | 16 | Step 2: evaluation vs cosine and zero-shot judge; then decision stability on the pilot's degraded captions | evaluation done (swap 0.835, DGM4plus vs pristine 0.604; see `RESULTS.md`); decision stability not started |
-| 17 | BG captions leak the masked person ("a restaurant with a chef in a hat"): measure the leak, test a BG instruction that excludes people on the pilot (zero-shot judge), and if it helps re-caption the pool and retrain | in progress |
+| 17 | BG captions leak the masked person ("a restaurant with a chef in a hat"): measure the leak, test a BG instruction that excludes people on the pilot (zero-shot judge), and if it helps re-caption the pool and retrain | pilot done (jobs 49568887, 49568994, 49569087): leak 69–77%, C2fp halves it and gives the judge +0.03 AUROC (CIs overlap); full-set test not started |

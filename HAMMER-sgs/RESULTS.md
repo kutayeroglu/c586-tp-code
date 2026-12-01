@@ -199,3 +199,32 @@ AUROC (0.5 = chance), C2f captions:
   - The BG captioner sees the person's silhouette and invents a place that fits it, so the caption pair is consistent even when the image is not. Some DGM4plus inconsistencies are also subtle at the level captions can express.
 - Next: a BG instruction that excludes people (PLAN.md, item 17).
 
+### BG captions that leave the person out (2026-12-01)
+
+The BG crop shows the blacked-out person's silhouette, and the BG caption often describes it. We counted how often C2f BG captions mention a person (a word list: man, woman, person, people, figure, silhouette, crowd, chef, firefighter, he, she, they, …; computed locally, not yet a script):
+
+| C2f BG captions | mention a person |
+|---|---|
+| DGM4plus pilot (200) | 68.5% |
+| DGM4 pristine pilot (200) | 73.5% |
+| DGM4plus full set (4632) | 72.7% |
+| DGM4 pool (60,931) | 76.7% |
+
+So the leak is just as common in real photos as in DGM4plus. Two BG instructions were tested on the pilot's clean crops (`degrade.sh` presets, `DEGS=none IDS_TAG=pilot`, run from a scratch copy, so commit `unknown`). Both keep C2f's FG prompt and `--min_new_tokens 8`:
+- C2fp (job 49568887): C2f's BG prompt + "Do not mention any people, figures or silhouettes."
+- C2fs (job 49568994): "What kind of place is this, judging only from the surroundings? Answer in one full sentence."
+
+Person mentions in BG captions (DGM4plus / pristine pilot): C2f 69% / 74%, C2fp 46% / 54%, C2fs 42% / 42%. C2fp still often keeps the person ("a volcano with a person in front of it"). C2fs repeats itself under the 8-token minimum ("a forest, a forest, a forest").
+
+Zero-shot FlanT5 judge on all three (job 49569087, `judge.sh`), evaluated with `eval_judge.py --calib` (tables in `results/49569087/eval_C2f*.md`); AUROC on the 320 evaluation pairs:
+
+| BG captions | SGS cosine | FlanT5 P0 | FlanT5 P1 | FlanT5 P2 | swap test, P1 |
+|---|---|---|---|---|---|
+| C2f | 0.586 [0.524, 0.649] | 0.565 | 0.655 [0.594, 0.713] | 0.579 | 0.644–0.677 |
+| C2fp | 0.559 [0.493, 0.622] | 0.626 | 0.682 [0.623, 0.741] | 0.653 | 0.649–0.658 |
+| C2fs | 0.538 [0.475, 0.603] | 0.630 | 0.661 [0.602, 0.719] | 0.636 | 0.643–0.657 |
+
+- Removing the person helps the judge a little (P1 +0.03; P0 and P2 +0.06–0.07) and hurts the cosine (the captions share fewer words). P1 is still the best question on the calibration pairs for C2f and C2fp.
+- The CIs overlap heavily: on 320 pairs this is a hint, not a result. The full sets (C2fp pool captions + retrained cross-encoder) would give about 3× narrower CIs.
+- The swap test doesn't change, so the leak doesn't explain why the judges fail on DGM4plus; subtle inconsistencies that captions can't express remain the likelier cause.
+
