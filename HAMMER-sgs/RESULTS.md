@@ -77,7 +77,7 @@ In date order.
 
 ## Pilot: degradation grid on 200 + 200 pairs (2026-11-30)
 
-Jobs 49537183 (C0, 13 min), 49537808 (C2, 15.5 min), 49538280 (C2f, 15 min): `degrade.sh` with `IDS_TAG=pilot` (200 DGM4plus + 200 DGM4 pristine ids, seed 0, `ids/{all,dgm4_pristine}_pilot.txt`), all 28 conditions, commit 1aa0728, starting severities. Evaluated with `scripts/eval_degradation.py` (τ\* on a 20% clean calibration split, i.e. 80 pairs; metrics on the other 320; 1000 bootstrap resamples). The full tables (`metrics.md`), CSVs and plots per captioner are in `results/pilot_eval_2026-11-30.tar`.
+Jobs 49537183 (C0, 13 min), 49537808 (C2, 15.5 min), 49538280 (C2f, 15 min): `degrade.sh` with `IDS_TAG=pilot` (200 DGM4plus + 200 DGM4 pristine ids, seed 0, `ids/{all,dgm4_pristine}_pilot.txt`), all 28 conditions, commit 1aa0728, starting severities. Evaluated with `scripts/eval_degradation.py` (τ\* on a 20% clean calibration split, i.e. 80 pairs; flips on the other 320; the clean AUROC and max \|ΔAUROC\| columns below are on all 400 pairs; 1000 bootstrap resamples). The full tables (`metrics.md`), CSVs and plots per captioner are in `results/pilot_eval_2026-11-30.tar`.
 
 | Captioner | clean AUROC | clean mean s, pos / neg | % Mismatch at 0.55, pos / neg | τ\* | mean flip rate at τ\*, level 1 / 2 / 3 | largest \|ΔAUROC\| | BG captions with mask words, clean → blur3_both | words per caption |
 |---|---|---|---|---|---|---|---|---|
@@ -226,5 +226,57 @@ Zero-shot FlanT5 judge on all three (job 49569087, `judge.sh`), evaluated with `
 
 - Removing the person helps the judge a little (P1 +0.03; P0 and P2 +0.06–0.07) and hurts the cosine (the captions share fewer words). P1 is still the best question on the calibration pairs for C2f and C2fp.
 - The CIs overlap heavily: on 320 pairs this is a hint, not a result. The full sets (C2fp pool captions + retrained cross-encoder) would give about 5× narrower CIs (√(9264/320) ≈ 5.4).
-- The swap test doesn't change, so the leak doesn't explain why the judges fail on DGM4plus; subtle inconsistencies that captions can't express remain the likelier cause.
+- The swap test doesn't change, so the leak doesn't explain why the judges fail on DGM4plus; subtle inconsistencies that captions can't express remain the likelier cause. (Revised by the ablation below: removing the people at full scale does help on DGM4plus.)
 
+
+## Ablation of the trained judge (2026-12-20)
+
+`scripts/ablate_judges.py`, run on a laptop (RTX 4060, `hammer-sgs.sif`), not on MN5. Input: the C2f captions recorded on MN5 (pool job 49564166, DGM4plus job 49566407). Every version uses the data, swaps, loss, optimizer settings and number of steps (4641) of `train_cross_encoder.py`; only the named part differs. Test sets: 4632 DGM4plus and 4632 DGM4 pristine images; swap test = mean over 3 shuffles. The laptop runs of the unchanged cross-encoder agree with the MN5 model (0.835 / 0.604) to within 0.007.
+
+| Version | Seed | Val AUROC | Swap test | DGM4plus vs pristine |
+|---|---|---|---|---|
+| SGS cosine (no training) | – | – | 0.627–0.634 | 0.582 |
+| Cross-encoder | 0 | 0.837 | 0.836 | 0.610 [0.598, 0.622] |
+| | 1 | 0.836 | 0.834 | 0.606 [0.594, 0.617] |
+| Bi-encoder: captions embedded separately, trained | 0 | 0.852 | 0.850 | 0.623 [0.611, 0.634] |
+| | 1 | 0.850 | 0.850 | 0.611 [0.599, 0.622] |
+| Cross-encoder without pre-training | 0 | 0.514 | 0.515 | 0.428 [0.416, 0.440] |
+| Cross-encoder, 1000 training photos | 0 | 0.766 | 0.765 | 0.598 [0.586, 0.609] |
+| Cross-encoder, 5000 training photos | 0 | 0.814 | 0.808 | 0.609 [0.597, 0.620] |
+| Cross-encoder, people removed from BG captions | 0 | 0.766 | 0.759 | 0.647 [0.636, 0.659] |
+| | 1 | 0.769 | 0.758 | 0.649 [0.637, 0.660] |
+
+Difference from the cross-encoder of the same seed (paired bootstrap over images, 300 resamples):
+
+| Version | Seed | Swap test | DGM4plus vs pristine |
+|---|---|---|---|
+| Bi-encoder | 0 | +0.014 [+0.011, +0.017] | +0.012 [+0.007, +0.018] |
+| | 1 | +0.016 [+0.013, +0.020] | +0.005 [-0.000, +0.011] |
+| People removed | 0 | -0.077 [-0.083, -0.070] | +0.037 [+0.028, +0.046] |
+| | 1 | -0.075 [-0.081, -0.069] | +0.043 [+0.033, +0.053] |
+
+- **Training matters, joint reading does not.** A trained bi-encoder, SGS's own architecture, is at least as good as the cross-encoder.
+- **Pre-training is essential**, and 1000 photos already give most of the gain.
+- **The person leak costs accuracy on DGM4plus.** People were removed from BG captions by rule (`strip_people`). The script's word list finds people in 73.4% (DGM4plus) and 80.2% (pristine test) of C2f BG captions, a little more than the list used earlier (72.7% for DGM4plus).
+  - AUROC by whether the original BG caption mentioned people (seed 0): mentioned 0.587 → 0.638, not mentioned 0.667 → 0.675.
+  - The rule falls back to "a place" for 2.3% (DGM4plus) and 10.2% (pristine) of the captions. Without those images: 0.617 → 0.660, so the fallback doesn't cause the gain.
+  - The untrained cosine gets worse without the people: 0.565 [0.553, 0.576], swap test 0.556–0.565.
+- **Repeated captions don't inflate the swap test.** 9.3% of the real test pairs have the same two captions as a training pair. Without pairs seen in training, the MN5 cross-encoder still gets 0.833–0.834 (from 0.834–0.835); DGM4plus vs pristine goes from 0.604 to 0.593.
+- Not finished: a second seed without pre-training, and second seeds for 1000 and 5000 photos (stopped for time).
+
+### Demo (2026-12-20)
+
+`scripts/demo.py`, tested on the command line and as a web page in Docker. On 100580 (the chef outdoors) with BLIP2 captions made on the laptop: cosine 0.615, cross-encoder 0.982, FlanT5 P1 0.524, all "fits". The report's pipeline figure uses the crops and captions recorded on MN5 instead: cosine 0.799, cross-encoder 0.983, and FlanT5 P1 0.789, scored on the laptop with `llm_judge.py`. Laptop crops differ slightly from MN5's, hence the different captions.
+
+### Zero-shot FlanT5 on the full C2f sets (2026-12-20)
+
+`scripts/llm_judge.py` with question P1 only, on the laptop (bfloat16, batch 32), same captions as the ablation. Swap test: range over 3 shuffles, or one shuffle.
+
+| BG captions | DGM4plus vs pristine | Swap test |
+|---|---|---|
+| C2f | 0.665 [0.653, 0.676] | 0.700–0.705 |
+| C2f, people removed (`strip_people`) | 0.679 [0.668, 0.689] | 0.636 (1 shuffle) |
+
+- On DGM4plus the zero-shot judge beats the trained cross-encoder (MN5 model, 0.604) by 0.061 [0.050, 0.073]; on the swap test the order is reversed (0.70 vs 0.835).
+- Removing the people adds 0.014 [0.006, 0.022] on DGM4plus: the best result so far.
+- By whether the BG caption mentions people: mentioned 0.641, not mentioned 0.733.

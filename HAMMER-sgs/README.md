@@ -1,100 +1,108 @@
-# Extending HAMMER with Segmentation-Guided Scoring (SGS)
+# Judging global scene inconsistencies from captions
 
-This repository is for project demonstration purposes.  
-It contains scripts and instructions to reproduce the lightweight **Segmentation-Guided Scoring (SGS)** pipeline for detecting global foreground–background (FG–BG) inconsistencies in multimodal media.
+Does the person in a photo fit the place they are in? This folder extends Segmentation-Guided Scoring (SGS) for
+CmpE 586. SGS cuts a photo into the people and the background, captions both, and compares the two captions by
+cosine similarity. We replicate it, test it on real photos as well, and replace the cosine with language judges:
+zero-shot FlanT5 and a cross-encoder trained, without manual labels, on caption pairs swapped between real photos.
 
----
+- [RESULTS.md](RESULTS.md): every result, with the job that produced it
+- [PLAN.md](PLAN.md): the degradation study; [PROMPT_TESTS.md](PROMPT_TESTS.md): caption prompt tests
 
-## Repository Structure
+## Setup
 
-```
-hammer-sgs/
-├─ scripts/                  # Core Python scripts for SGS
-│  ├─ semantic_fg_bg_blip.py   # BLIP + MiniLM semantic similarity
-│  └─ yolo_seg_union_people.py     # YOLOv8-seg union masks for people
-├─ data/                     
-├─ results/                  # Example output CSVs (gitignored by default)
-├─ requirements.txt          # Python dependencies
-├─ .gitignore                # Ignore caches, large files, outputs
-└─ README.md                 # This file
-```
+Docker (Python 3.11, PyTorch for CUDA 12.6; also runs on a CPU):
 
----
-
-## Quick Start
-
-### 1. Create a Python environment
 ```bash
-python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -U pip
+docker build -t hammer-sgs .
+```
+
+Or use the published image (same dependencies; mount the current scripts, because it may contain older ones):
+
+```bash
+docker pull ghcr.io/kutayeroglu/hammer-sgs:latest
+docker run --rm -it -p 7860:7860 -v "$PWD/scripts:/workspace/scripts:ro" ghcr.io/kutayeroglu/hammer-sgs:latest bash
+```
+
+Or a virtual environment, with Python 3.11:
+
+```bash
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Prepare the dataset
-We rely on the dataset:  
-https://anonymous.4open.science/r/DGM4plus-24F5/ 
+## Demo
 
-Download it and place it locally. Expected layout:
+One photo in; the two crops, their captions and the judges' scores out. The first run downloads about 1.1 GB of
+models (YOLOv8-seg, BLIP, MiniLM). No GPU is needed.
 
-```
-/path/to/DGM4plus/
-  origin/...          
-  manipulation/...    
-  metadata.json       
-```
-
-### 3. Generate FG–BG crops with YOLOv8-seg
 ```bash
-python scripts/yolo_seg_union_people.py   --data /path/to/DGM4plus/metadata.json   --img_root /path/to/DGM4plus   --out_dir crops   --model yolov8s-seg.pt   --imgsz 896
-```
-This produces:
-- `crops/fg/<id>.png` → Foreground crop (all people merged)  
-- `crops/bg/<id>.png` → Background crop (inverse mask)
+# web page: open http://localhost:7860 and choose a photo
+docker run --rm -p 7860:7860 hammer-sgs python scripts/demo.py --serve --host 0.0.0.0
 
-### 4. Run the SGS semantic checker
+# command line
+python scripts/demo.py --image photo.jpg --out_dir demo_out
+```
+
+| Option | Effect |
+|---|---|
+| `--judge DIR` | also score with the trained cross-encoder (`DIR` is the `--out_dir` model folder of `train_cross_encoder.py`; the weights are not in git) |
+| `--captioner blip2` | use BLIP2-FlanT5-XL with the report's full-sentence instructions (C2f), and add the zero-shot FlanT5 judge; needs about 16 GB of disk and 10 GB of memory |
+| `--device cpu` / `cuda` | default: the GPU if there is one |
+
+Example (DGM4plus image of a chef standing outdoors, an inconsistent scene), with `--captioner blip2 --judge DIR`:
+
+```
+people found: 1
+person caption:     a chef in a white uniform
+background caption: a restaurant with a chef in a hat
+SGS cosine             0.615  (fits from 0.55): fits
+Trained cross-encoder  0.982  (fits from 0.5): fits
+Zero-shot FlanT5       0.524  (fits from 0.5): fits
+```
+
+All three are wrong here, for the reason the report discusses: the background caption describes the blacked-out chef
+and invents a restaurant. The 0.5 thresholds of the two language judges are for display only.
+
+## Scripts
+
+| Step | Script |
+|---|---|
+| Build and sample the real photos (from DGM4) | `build_dgm4_pristine.py`, `sample_dgm4_pristine.py` |
+| Crop people and background | `make_fg_bg_crops_yolo.py` |
+| Caption the crops, SGS cosine | `semantic_fg_bg_blip.py` |
+| Score against the paper, balanced AUROC, swap test | `score_sgs.py`, `balanced_eval.py`, `swap_test.py` |
+| Blur, noise and warp the crops; evaluate | `degrade_crops.py`, `eval_degradation.py` |
+| Ask BLIP2 about the whole image | `vqa_consistency.py`, `eval_vqa.py` |
+| Zero-shot judge, trained judge, evaluation | `llm_judge.py`, `train_cross_encoder.py`, `eval_judge.py` |
+| Ablation of the trained judge | `ablate_judges.py` |
+| Demo | `demo.py` |
+
+Each script explains its options with `--help`.
+
+## Running the pipeline
+
+Data: DGM4plus (from its authors) as `<split>.json` plus an `images/` folder, and
+[DGM4](https://huggingface.co/datasets/rshaojimmy/DGM4) for the real photos.
+
 ```bash
-python scripts/semantic_fg_bg_blip.py   --fg_dir crops/fg   --bg_dir crops/bg   --out_csv results/semantic_blip_cpu.csv   --threshold 0.55
-```
-The output CSV will contain:
-```
-id, fg_path, bg_path, fg_text, bg_text, sts01, label
-```
-- `sts01`: similarity score (0–1)
-- `label`: "Match" or "Mismatch"
-
----
-
-## Example Output
-
-```
-id,fg_path,bg_path,fg_text,bg_text,sts01,label
-001,...,...,"a man in a suit","a snowy mountain",0.21,Mismatch
-002,...,...,"a woman teaching","a classroom",0.78,Match
+python scripts/make_fg_bg_crops_yolo.py --data dgm4plus/train/train.json --img_root dgm4plus/train/images \
+    --out_dir crops --save_masks
+python scripts/semantic_fg_bg_blip.py --fg_dir crops/fg --bg_dir crops/bg --out_csv results/dgm4plus.csv \
+    --caption_device cuda
+python scripts/score_sgs.py results/dgm4plus.csv
+python scripts/balanced_eval.py --pos results/dgm4plus.csv --neg results/real_photos.csv
+python scripts/swap_test.py results/real_photos.csv
 ```
 
----
+The full runs used SLURM on MareNostrum5: `slurm_scripts/mn5/` (`sgs.sh`, `degrade.sh`, `vqa.sh`, `judge.sh`,
+`train.sh`). The ablation reads the captions those runs saved:
 
-## Requirements
-
-See `requirements.txt`. Key libraries:
-- `torch`, `torchvision`
-- `transformers`, `sentence-transformers`
-- `ultralytics` (YOLOv8)
-- `opencv-python`, `Pillow`, `tqdm`, `pandas`
-
----
-
-## Notes
-- This is a **lightweight demo repo**; no paper source or heavy configs are included.
-- Threshold `--threshold` can be tuned per dataset for sensitivity vs. specificity.
-
----
+```bash
+python scripts/ablate_judges.py --pool pool.csv --pool_meta meta.csv --test_ids test_ids.txt \
+    --pos dgm4plus.csv --out_dir results/ablation
+```
 
 ## License
-MIT License © 2025
 
----
-
-## Citation
-If you use this code or ideas in research, please cite the __ paper (to appear).
+MIT, see [LICENSE](LICENSE). Based on the SGS code released with
+[SGS: Segmentation-Guided Scoring for Global Scene Inconsistencies](https://arxiv.org/abs/2509.26039).
