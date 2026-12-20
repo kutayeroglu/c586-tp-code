@@ -225,6 +225,6 @@ Zero-shot FlanT5 judge on all three (job 49569087, `judge.sh`), evaluated with `
 | C2fs | 0.538 [0.475, 0.603] | 0.630 | 0.661 [0.602, 0.719] | 0.636 | 0.643–0.657 |
 
 - Removing the person helps the judge a little (P1 +0.03; P0 and P2 +0.06–0.07) and hurts the cosine (the captions share fewer words). P1 is still the best question on the calibration pairs for C2f and C2fp.
-- The CIs overlap heavily: on 320 pairs this is a hint, not a result. The full sets (C2fp pool captions + retrained cross-encoder) would give about 3× narrower CIs.
+- The CIs overlap heavily: on 320 pairs this is a hint, not a result. The full sets (C2fp pool captions + retrained cross-encoder) would give about 5× narrower CIs (√(9264/320) ≈ 5.4).
 - The swap test doesn't change, so the leak doesn't explain why the judges fail on DGM4plus; subtle inconsistencies that captions can't express remain the likelier cause.
 
